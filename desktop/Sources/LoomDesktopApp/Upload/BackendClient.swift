@@ -5,6 +5,8 @@ private let log = Logger(subsystem: "cloud.dissonance.loom.desktop", category: "
 
 actor BackendClient {
     private let baseURL: URL
+    /// The server's web origin, for links into share and note pages.
+    nonisolated var webBaseURL: URL { baseURL }
     private let accessTokenProvider: @Sendable () async throws -> String
     private let session: URLSession
 

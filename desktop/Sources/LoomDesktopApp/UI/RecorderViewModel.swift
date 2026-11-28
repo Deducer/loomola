@@ -34,9 +34,23 @@ final class RecorderViewModel: ObservableObject {
             } else {
                 stopSessionKeepAlive()
             }
+            updateCaptureMarker()
         }
     }
-    @Published private(set) var finalizingRecordingKind: DesktopRecordingKind?
+    @Published private(set) var finalizingRecordingKind: DesktopRecordingKind? {
+        didSet { updateCaptureMarker() }
+    }
+
+    /// Tells the auto-updater a recording, its start, its upload or a
+    /// Recovery upload is in progress.
+    private func updateCaptureMarker() {
+        CaptureActivityMarker.shared.set(
+            active: activeRecordingKind != nil
+                || finalizingRecordingKind != nil
+                || isStartingRecording
+                || orphanRetryInProgress != nil
+        )
+    }
     @Published private(set) var activeAudioRecordingStartedAt: Date?
     @Published private(set) var activeAudioRecordingSlug: String?
     /// Backend media_object UUID for the active audio recording.
@@ -79,7 +93,9 @@ final class RecorderViewModel: ObservableObject {
     /// main actor. The Start button binds to !isStartingRecording so
     /// double-clicks during cold-start can't re-enter and the UI
     /// reads as "starting…" instead of dead.
-    @Published private(set) var isStartingRecording: Bool = false
+    @Published private(set) var isStartingRecording: Bool = false {
+        didSet { updateCaptureMarker() }
+    }
     @Published private(set) var audioLevel = 0.0
     /// What the video recording HUD shows about the microphone. Driven
     /// by `monitorVideoMic`, which watches audio actually reaching the
@@ -2271,7 +2287,9 @@ final class RecorderViewModel: ObservableObject {
 
     /// While a retry is running we expose its orphan id so the UI
     /// can dim the row's Retry button. Nil between retries.
-    @Published var orphanRetryInProgress: UUID?
+    @Published var orphanRetryInProgress: UUID? {
+        didSet { updateCaptureMarker() }
+    }
 
     /// Re-runs the upload pipeline for an orphaned recording. Calls
     /// the same /api/recordings/start → multipart → /complete sequence

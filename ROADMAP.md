@@ -538,6 +538,8 @@ Frame.io-style review on share pages, for review links on AI film drafts. Spec: 
 | Versions | Stacks via `version_group_id`/`version_number`. `loomola upload --version-of`, MCP `versionOf`, `loomola_list_versions`, `loomola_set_version_order`. Edit-page Versions card (reorder, add existing, remove). Dashboard and desktop list only the latest version with a `vN` badge. |
 | Compare | `v1 · v2 · v3` switcher beside the title, `?v=N`, and `?compare=N`: two synced players side by side (stacked on narrow screens), sound from one chosen side, comments follow the right-hand player. One unlock covers the stack. |
 | Agents | `loomola_list_comments` returns numbered threads with replies, `loomola_post_comment { parentId }`, new `loomola_resolve_comment`. |
+| Desktop ready alerts | macOS notification when a video or note finishes processing (or fails) while the app is open; click opens its page. Settings toggle. |
+| Desktop auto-update | LaunchAgent on each Mac (`desktop/scripts/install-auto-update.sh`) reinstalls the app from origin/main within 30 min of a desktop push, only when idle and never during a recording or upload. |
 
 Also changed: visitor comment limit 3 → 10 per 5 minutes; the owner's own replies skip the limit and the email.
 

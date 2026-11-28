@@ -92,26 +92,6 @@ if [[ ! -d "$INSTALL_DIR" || ! -w "$INSTALL_DIR" ]]; then
   exit 1
 fi
 
-# Auto-quit any running Loomola (any LoomDesktop process, not just
-# the installed one) so the installer can replace the bundle. Used
-# to bail with "Quit it then re-run" — too easy to miss in a
-# scrollback. This is a clean Cmd-Q via AppleScript so the app's
-# normal shutdown path runs.
-if pgrep -f "LoomDesktop" >/dev/null 2>&1; then
-  echo "Loomola is running. Quitting it cleanly first..."
-  osascript -e 'quit app "Loomola"' >/dev/null 2>&1 || true
-  # Give it 3 seconds to wind down. If it's still alive, kill it.
-  for _ in 1 2 3; do
-    if ! pgrep -f "LoomDesktop" >/dev/null 2>&1; then break; fi
-    sleep 1
-  done
-  if pgrep -f "LoomDesktop" >/dev/null 2>&1; then
-    echo "  Forcing termination..."
-    pkill -f "LoomDesktop" || true
-    sleep 1
-  fi
-fi
-
 echo
 echo "===================================="
 echo "Loomola installer"
@@ -140,9 +120,46 @@ if [[ -e "$INSTALLED_APP_PATH" && ! -d "$INSTALLED_APP_PATH/Contents" ]]; then
   exit 1
 fi
 
+# The auto-updater passes the app's capture marker: if a recording or
+# upload started while we were building, stop here (exit 75, try later).
+if [[ -n "${LOOM_DESKTOP_GUARD_MARKER:-}" && -f "$LOOM_DESKTOP_GUARD_MARKER" ]] &&
+   [[ -n "$(find "$LOOM_DESKTOP_GUARD_MARKER" -mmin -2 2>/dev/null)" ]]; then
+  echo "A recording or upload is in progress; not replacing the app now."
+  rm -rf "$BUILD_APP_PATH"
+  exit 75
+fi
+
+# Quit the installed Loomola (only that one: a .build debug run or a
+# compile of LoomDesktopApp is left alone) so the bundle can be replaced.
+# This runs after the build, so a slow or failed build never leaves the app
+# closed. A clean Cmd-Q via AppleScript first, so its shutdown path runs.
+# LOOM_DESKTOP_LAUNCH: always (default) opens the app when done; never
+# leaves it closed (the auto-updater uses this when it wasn't running).
+WAS_RUNNING=0
+if pgrep -f "$INSTALLED_APP_PATH/Contents/MacOS/" >/dev/null 2>&1; then
+  WAS_RUNNING=1
+  echo "Loomola is running. Quitting it cleanly first..."
+  osascript -e 'quit app "Loomola"' >/dev/null 2>&1 || true
+  # Give it 3 seconds to wind down. If it's still alive, kill it.
+  for _ in 1 2 3; do
+    if ! pgrep -f "$INSTALLED_APP_PATH/Contents/MacOS/" >/dev/null 2>&1; then break; fi
+    sleep 1
+  done
+  if pgrep -f "$INSTALLED_APP_PATH/Contents/MacOS/" >/dev/null 2>&1; then
+    echo "  Forcing termination..."
+    pkill -f "$INSTALLED_APP_PATH/Contents/MacOS/" || true
+    sleep 1
+  fi
+fi
+
+# Copy next to the old bundle first, then swap, so an interrupted install
+# never leaves /Applications without the app.
+STAGED_APP_PATH="$INSTALL_DIR/.$APP_NAME.app.new"
+rm -rf "$STAGED_APP_PATH"
+ditto "$BUILD_APP_PATH" "$STAGED_APP_PATH"
+xattr -dr com.apple.quarantine "$STAGED_APP_PATH" 2>/dev/null || true
 rm -rf "$INSTALLED_APP_PATH"
-ditto "$BUILD_APP_PATH" "$INSTALLED_APP_PATH"
-xattr -dr com.apple.quarantine "$INSTALLED_APP_PATH" 2>/dev/null || true
+mv "$STAGED_APP_PATH" "$INSTALLED_APP_PATH"
 # Drop the staging bundle: Spotlight indexes any .app under .build, so
 # leaving it behind puts a second "Loomola" in Raycast / Spotlight.
 rm -rf "$BUILD_APP_PATH"
@@ -160,5 +177,9 @@ if [[ "$INSTALLED_COMMIT" != "$HEAD_COMMIT" && "$INSTALLED_COMMIT" != "unknown" 
 fi
 echo "===================================="
 echo
-echo "Launching $APP_NAME..."
-open "$INSTALLED_APP_PATH"
+if [[ "${LOOM_DESKTOP_LAUNCH:-always}" == "never" ]]; then
+  echo "Not launching $APP_NAME (LOOM_DESKTOP_LAUNCH=never; was running: $WAS_RUNNING)."
+else
+  echo "Launching $APP_NAME..."
+  open "$INSTALLED_APP_PATH"
+fi

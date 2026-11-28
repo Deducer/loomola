@@ -338,6 +338,15 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        // "Video ready" / "Note ready": open its page.
+        if let raw = response.notification.request.content.userInfo[ReadyNotification.openURLKey] as? String,
+           let url = URL(string: raw) {
+            Task { @MainActor in
+                NSWorkspace.shared.open(url)
+                completionHandler()
+            }
+            return
+        }
         guard let context = CalendarReminderNotification.context(
             from: response.notification.request.content.userInfo
         ) else {

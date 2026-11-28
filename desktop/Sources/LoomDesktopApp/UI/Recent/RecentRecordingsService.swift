@@ -35,6 +35,7 @@ final class RecentRecordingsService: ObservableObject {
     @Published private(set) var hasMoreVideo = false
 
     private let backend: BackendClient
+    private var readyTracker = ReadyTransitionTracker()
     private let limit: Int
     private var refreshTask: Task<Void, Never>?
     private var loadMoreTask: Task<Void, Never>?
@@ -128,6 +129,18 @@ final class RecentRecordingsService: ObservableObject {
             items = combined
                 .compactMap { RecentRecording(dto: $0) }
                 .sorted { $0.createdAt > $1.createdAt }
+            // Only on a full refresh: a partial one would look like items
+            // vanishing and reappearing.
+            if failures.isEmpty {
+                let finished = readyTracker.update(
+                    items.map { .init(id: $0.id, status: $0.status, createdAt: $0.createdAt) }
+                )
+                for (id, outcome) in finished {
+                    if let recording = items.first(where: { $0.id == id }) {
+                        ReadyNotification.post(recording, outcome: outcome, base: backend.webBaseURL)
+                    }
+                }
+            }
         }
 
         if failures.isEmpty {

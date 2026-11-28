@@ -33,6 +33,7 @@ struct SettingsSheet: View {
     @State private var calendarReminderStatus = CalendarReminderPreferences.statusSummary
     @State private var nextCalendarReminder = CalendarReminderPreferences.nextReminderSummary
     @State private var launchAtLoginEnabled = LaunchAtLoginController.isEnabled
+    @State private var notifyWhenReady = ReadyNotification.isEnabled
     @State private var launchAtLoginStatus = LaunchAtLoginController.statusSummary
 
     private var calendarAttendeesSubtitle: String {
@@ -334,8 +335,19 @@ struct SettingsSheet: View {
     }
 
     private var notificationsSection: some View {
-        Section(title: "Notifications", subtitle: "Meeting reminders and email preferences.") {
+        Section(title: "Notifications", subtitle: "Meeting reminders, ready alerts and email preferences.") {
             VStack(alignment: .leading, spacing: DSSpacing.lg) {
+                settingsToggleRow(
+                    title: "Notify when a recording is ready",
+                    subtitle: "A macOS notification when a video or note finishes processing (or fails) while Loomola is open. Click it to open the page.",
+                    isOn: Binding(
+                        get: { notifyWhenReady },
+                        set: { enabled in
+                            notifyWhenReady = enabled
+                            ReadyNotification.setEnabled(enabled)
+                        }
+                    )
+                )
                 settingsToggleRow(
                     title: "Upcoming meeting reminders",
                     subtitle: "Notify one minute before calendar meetings with a recognized join link.",
