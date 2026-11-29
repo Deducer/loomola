@@ -174,6 +174,7 @@ describe("Loomola MCP tools", () => {
       "loomola_resolve_comment",
       "loomola_search",
       "loomola_set_brand",
+      "loomola_set_review_status",
       "loomola_set_version_order",
       "loomola_trash_recording",
       "loomola_upload_begin",

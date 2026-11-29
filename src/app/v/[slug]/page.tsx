@@ -16,6 +16,11 @@ import { isUnlockedForStack } from "@/lib/viewer/stack-unlock";
 import { listStack, type StackVersion } from "@/db/queries/versions";
 import { compareDefaults } from "@/lib/review/versions";
 import type { CompareSide } from "@/components/viewer/compare-view";
+import {
+  ReviewStatusBadge,
+  ReviewStatusControl,
+  ReviewStatusDot,
+} from "@/components/viewer/review-status";
 import { isNoSpeechTranscript } from "@/lib/transcript/no-speech";
 import type { Word } from "@/lib/viewer/paragraphs";
 import type { Metadata } from "next";
@@ -231,6 +236,18 @@ export default async function SharePage({
               </>
             )}
             <span>{formatRelativeTime(rec.createdAt)}</span>
+            {rec.type === "video" && (isOwner || rec.reviewStatus) && (
+              <>
+                <span aria-hidden="true" className="text-text-subtle">
+                  ·
+                </span>
+                {isOwner ? (
+                  <ReviewStatusControl recordingId={rec.id} status={rec.reviewStatus} />
+                ) : (
+                  <ReviewStatusBadge status={rec.reviewStatus} />
+                )}
+              </>
+            )}
             {noSpeech && (
               <>
                 <span aria-hidden="true" className="text-text-subtle">
@@ -373,6 +390,7 @@ function VersionSwitcher({
             }
           >
             v{v.number}
+            <ReviewStatusDot status={v.reviewStatus} />
             {v.number === latest && <span className="ml-1 font-sans text-[10px] opacity-70">latest</span>}
           </Link>
         );

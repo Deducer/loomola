@@ -280,6 +280,8 @@ export const mediaObjects = pgTable("media_objects", {
   // (an order key with possible gaps, see src/lib/review/versions.ts).
   versionGroupId: uuid("version_group_id"),
   versionNumber: integer("version_number"),
+  // Owner-set review status (Stage 25): 'approved' | 'needs_changes' | null.
+  reviewStatus: text("review_status").$type<"approved" | "needs_changes" | null>(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

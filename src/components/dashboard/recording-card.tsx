@@ -1,5 +1,6 @@
 "use client";
 
+import { ReviewStatusBadge } from "@/components/viewer/review-status";
 import { useState } from "react";
 import Link from "next/link";
 import { Check, CheckCircle2, Eye, Film, Link2, MessageSquare } from "lucide-react";
@@ -204,6 +205,7 @@ export function RecordingCard({
                 v{rec.versionNumber}
               </span>
             )}
+            <ReviewStatusBadge status={rec.reviewStatus} className="shrink-0 px-1.5 text-[10px]" />
           </h3>
           {rec.status === "failed" && (
             <p

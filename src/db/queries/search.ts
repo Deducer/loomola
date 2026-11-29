@@ -188,6 +188,7 @@ export async function searchRecordings(params: {
       noSpeech: noSpeechSql,
       versionCount: versionCountSql,
       versionNumber: versionPositionSql,
+      reviewStatus: mediaObjects.reviewStatus,
       rank: rankExpr.as("rank"),
     })
     .from(mediaObjects)
@@ -240,6 +241,7 @@ export async function searchRecordings(params: {
       noSpeech: r.noSpeech === true,
       versionCount: Number(r.versionCount ?? 1),
       versionNumber: Number(r.versionNumber ?? 1),
+      reviewStatus: r.reviewStatus,
     };
   });
 }

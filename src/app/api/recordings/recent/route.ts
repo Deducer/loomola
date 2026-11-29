@@ -71,6 +71,7 @@ export async function GET(request: Request) {
     noSpeech: r.noSpeech,
     versionCount: r.versionCount,
     versionNumber: r.versionNumber,
+    reviewStatus: r.reviewStatus,
   }));
 
   return NextResponse.json({ items });

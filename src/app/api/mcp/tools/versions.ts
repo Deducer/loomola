@@ -1,6 +1,10 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod/v4";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { mediaObjects } from "@/db/schema";
 import { listStackForOwner, setStackOrder } from "@/db/queries/versions";
+import { REVIEW_STATUSES } from "@/lib/review/review-status";
 import { mediaShareUrl } from "@/lib/recordings/queries";
 import { getMcpOwnerId } from "./owner";
 import { findOwnedMedia } from "./lookup";
@@ -18,6 +22,7 @@ async function stackPayload(ownerId: string, recordingId: string) {
       slug: v.slug,
       title: v.title,
       status: v.status,
+      reviewStatus: v.reviewStatus,
       createdAt: toIso(v.createdAt),
       shareUrl: mediaShareUrl({ type: "video", slug: v.slug }),
       latest: v.id === latest?.id,
@@ -45,6 +50,31 @@ export function registerVersionTools(server: McpServer): void {
       const payload = await stackPayload(ownerId, media.id);
       if (!payload) return errorContent("not_found", `No recording matches "${input.recording}".`);
       return jsonContent(payload);
+    }
+  );
+
+  server.registerTool(
+    "loomola_set_review_status",
+    {
+      title: "Set a video's review status",
+      description:
+        "Mark a video (any version) 'approved' or 'needs_changes', or clear it with null. Shown to everyone on the share page and version switcher, and on dashboard cards. Only the owner (this account) sets it; visitors can't.",
+      inputSchema: z.object({
+        recording: z.string().min(3),
+        status: z.enum(REVIEW_STATUSES).nullable(),
+      }),
+    },
+    async (input) => {
+      const ownerId = await getMcpOwnerId();
+      const media = await findOwnedMedia(ownerId, input.recording);
+      if (!media || media.type !== "video") {
+        return errorContent("not_found", `No video matches "${input.recording}".`);
+      }
+      await db
+        .update(mediaObjects)
+        .set({ reviewStatus: input.status, updatedAt: sql`now()` })
+        .where(and(eq(mediaObjects.id, media.id), eq(mediaObjects.ownerId, ownerId), isNull(mediaObjects.deletedAt)));
+      return jsonContent({ ok: true, recordingId: media.id, slug: media.slug, reviewStatus: input.status });
     }
   );
 

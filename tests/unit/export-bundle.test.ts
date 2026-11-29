@@ -74,6 +74,7 @@ function baseItem(type: "audio" | "video"): ExportBundleMediaData {
       fps: null,
       versionGroupId: null,
       versionNumber: null,
+      reviewStatus: null,
       failureReason: null,
       calendarEventTitle: null,
       calendarEventStartedAt: null,

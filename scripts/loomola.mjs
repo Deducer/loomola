@@ -5,6 +5,7 @@
 //
 //   node scripts/loomola.mjs upload <file> [--title T] [--brand NAME|ID] [--version-of REC] [--wait]
 //   node scripts/loomola.mjs versions <recording>
+//   node scripts/loomola.mjs review <recording> <approved|needs_changes|none>
 //   node scripts/loomola.mjs brands
 //   node scripts/loomola.mjs set-brand <recording> <NAME|ID|none>
 //   node scripts/loomola.mjs status <recording> [--wait]
@@ -291,6 +292,12 @@ switch (command) {
     need(1, "resolve <commentId> [--reopen]");
     print(await call("loomola_resolve_comment", { commentId: positional[0], resolved: !flags.reopen }));
     break;
+  case "review": {
+    need(2, "review <recording> <approved|needs_changes|none>");
+    const status = positional[1] === "none" ? null : positional[1];
+    print(await call("loomola_set_review_status", { recording: positional[0], status }));
+    break;
+  }
   case "versions":
     need(1, "versions <recording>");
     print(await call("loomola_list_versions", { recording: positional[0] }));
@@ -314,7 +321,7 @@ switch (command) {
     break;
   default:
     process.stderr.write(
-      "usage: node scripts/loomola.mjs <upload|versions|brands|set-brand|status|get|comments|comment|resolve|delete-comment|trash|tools|call> ...\n"
+      "usage: node scripts/loomola.mjs <upload|versions|review|brands|set-brand|status|get|comments|comment|resolve|delete-comment|trash|tools|call> ...\n"
     );
     process.exit(2);
 }

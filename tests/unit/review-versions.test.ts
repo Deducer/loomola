@@ -66,3 +66,14 @@ describe("driftCorrection", () => {
     expect(driftCorrection(10, 9.5, 0)).toEqual({ seekTo: 10, rate: 1 });
   });
 });
+
+import { parseReviewStatus } from "@/lib/review/review-status";
+
+describe("parseReviewStatus", () => {
+  it("accepts the two statuses and null, nothing else", () => {
+    expect(parseReviewStatus("approved")).toEqual({ ok: true, status: "approved" });
+    expect(parseReviewStatus(null)).toEqual({ ok: true, status: null });
+    expect(parseReviewStatus("done").ok).toBe(false);
+    expect(parseReviewStatus(undefined).ok).toBe(false);
+  });
+});

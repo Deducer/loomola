@@ -55,6 +55,7 @@ export type RecordingListItem = Pick<
   /** Version stack: live versions in the stack, and this row's position. */
   versionCount: number;
   versionNumber: number;
+  reviewStatus: "approved" | "needs_changes" | null;
 };
 
 type BrandJoinFields = {

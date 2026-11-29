@@ -61,6 +61,7 @@ export type RecentMediaItem = {
   /// how many the stack holds and which one this is.
   versionCount: number;
   versionNumber: number;
+  reviewStatus: "approved" | "needs_changes" | null;
 };
 
 export type MediaDetails = {
@@ -258,6 +259,7 @@ export async function recentMediaItems(params: {
       noSpeech: noSpeechSql,
       versionCount: versionCountSql,
       versionNumber: versionPositionSql,
+      reviewStatus: mediaObjects.reviewStatus,
     })
     .from(mediaObjects)
     .leftJoin(aiOutputs, eq(aiOutputs.mediaObjectId, mediaObjects.id))
@@ -310,6 +312,7 @@ export async function recentMediaItems(params: {
         noSpeech: row.noSpeech === true,
         versionCount: Number(row.versionCount ?? 1),
         versionNumber: Number(row.versionNumber ?? 1),
+        reviewStatus: row.reviewStatus,
       };
     })
   );

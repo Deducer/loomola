@@ -141,6 +141,19 @@ export default async function EditRecordingPage({
     ? (transcript.wordTimestamps as Word[])
     : [];
   const commentRows = rawComments.map(toReviewComment);
+  // Comments as editor markers: Resolve imports the EDL as timeline markers.
+  if (commentRows.length > 0) {
+    allDownloads.push(
+      {
+        kind: "Comment markers (Resolve EDL)",
+        href: `/api/recordings/${rec.id}/comments-export?format=edl`,
+      },
+      {
+        kind: "Comments CSV",
+        href: `/api/recordings/${rec.id}/comments-export?format=csv`,
+      }
+    );
+  }
   const displayTitle = rec.title || rec.aiTitle || "Untitled recording";
 
   return (
@@ -250,6 +263,7 @@ export default async function EditRecordingPage({
                     title: v.title,
                     number: v.number,
                     status: v.status,
+                    reviewStatus: v.reviewStatus,
                   }))}
                   candidates={stackCandidates.map((c) => ({
                     id: c.id,

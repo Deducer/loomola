@@ -7,8 +7,17 @@ import { ArrowDown, ArrowUp, Layers } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { moveVersion } from "@/lib/review/versions";
+import type { ReviewStatus } from "@/lib/review/review-status";
+import { ReviewStatusControl, ReviewStatusDot } from "@/components/viewer/review-status";
 
-type Version = { id: string; slug: string; title: string | null; number: number; status: string };
+type Version = {
+  id: string;
+  slug: string;
+  title: string | null;
+  number: number;
+  status: string;
+  reviewStatus: ReviewStatus | null;
+};
 type Candidate = { id: string; title: string | null; createdAt: string };
 
 const ERRORS: Record<string, string> = {
@@ -76,6 +85,12 @@ export function VersionsCard({
       <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-text-muted">
         <Layers className="h-3.5 w-3.5" />
         Versions
+        <span className="ml-auto font-normal normal-case tracking-normal">
+          <ReviewStatusControl
+            recordingId={recordingId}
+            status={versions.find((v) => v.id === recordingId)?.reviewStatus ?? null}
+          />
+        </span>
       </h2>
       {stacked ? (
         <ol className="space-y-1.5">
@@ -94,6 +109,7 @@ export function VersionsCard({
                 title={v.title ?? undefined}
               >
                 {v.title || "Untitled"}
+                <ReviewStatusDot status={v.reviewStatus} />
                 {i === versions.length - 1 && <span className="ml-1.5 text-[10px] text-text-subtle">latest</span>}
               </Link>
               <button

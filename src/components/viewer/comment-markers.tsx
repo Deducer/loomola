@@ -46,6 +46,16 @@ export function CommentMarkersOverlay({
     setMounted(true);
   }, []);
 
+  // In full screen the browser shows only the full-screen element, so the
+  // markers move into it (position: fixed still tracks the bar there).
+  const [fullscreenEl, setFullscreenEl] = useState<Element | null>(null);
+  useEffect(() => {
+    const sync = () => setFullscreenEl(document.fullscreenElement);
+    sync();
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+
   // Track the seekbar's bounding rect by writing directly to the
   // overlay's style on every animation frame. React state updates
   // would lag a frame behind scroll / lift, which appeared as the
@@ -78,7 +88,9 @@ export function CommentMarkersOverlay({
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [progressEl]);
+      // Re-run when the markers move in or out of full screen: the overlay
+    // element is new, and the cached rect would skip its first paint.
+  }, [progressEl, fullscreenEl]);
 
   if (
     !mounted ||
@@ -150,7 +162,7 @@ export function CommentMarkersOverlay({
     </div>
   );
 
-  return createPortal(overlay, document.body);
+  return createPortal(overlay, fullscreenEl ?? document.body);
 }
 
 function Marker({

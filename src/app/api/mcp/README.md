@@ -74,6 +74,7 @@ Write:
 - `loomola_post_comment` — comment as the owner at a video timestamp (no notification email), or reply in a thread with `parentId`. The display name is public: pass `name`, else it uses the profile name, the brand name, or "Creator", never the email
 - `loomola_resolve_comment` — resolve a top-level comment, or reopen it with `resolved: false`
 - `loomola_set_version_order` — reorder a version stack (list every version, first to latest)
+- `loomola_set_review_status` — mark a video `approved` or `needs_changes` (or `null` to clear); shown on the share page, version switcher and dashboard cards
 - `loomola_delete_comment` — delete one comment (permanent)
 - `loomola_trash_recording` — move a recording to the trash (restorable until the purge window)
 
@@ -118,6 +119,7 @@ node scripts/loomola.mjs status AbCdEf1234 --wait
 node scripts/loomola.mjs comments AbCdEf1234
 node scripts/loomola.mjs upload cut-d.mp4 --version-of AbCdEf1234 --wait   # next draft in the stack
 node scripts/loomola.mjs versions AbCdEf1234
+node scripts/loomola.mjs review AbCdEf1234 needs_changes        # approved | needs_changes | none
 node scripts/loomola.mjs comment AbCdEf1234 "Tighten the intro" --at 0:42
 node scripts/loomola.mjs comment AbCdEf1234 "Fixed in v3" --reply-to <commentId>
 node scripts/loomola.mjs resolve <commentId>

@@ -541,11 +541,13 @@ Frame.io-style review on share pages, for review links on AI film drafts. Spec: 
 | Desktop ready alerts | macOS notification when a video or note finishes processing (or fails) while the app is open; click opens its page. Settings toggle. |
 | Desktop auto-update | LaunchAgent on each Mac (`desktop/scripts/install-auto-update.sh`) reinstalls the app from origin/main once a day (04:15, or on wake) and at login after a desktop push, only when idle and never during a recording or upload. |
 
+Review polish (2026-11-29): owner-set **review status** (Approved / Needs changes) on the share page, version switcher, edit page and dashboard cards, plus MCP `loomola_set_review_status` and `loomola review`; **comment export** as a DaVinci Resolve marker EDL and a CSV (edit page Downloads); seek-bar markers now show in **full screen**; `fps` backfilled for the 57 older videos (`scripts/backfill-fps.ts`).
+
 Also changed: visitor comment limit 3 → 10 per 5 minutes; the owner's own replies skip the limit and the email.
 
-Not verified by hand: drawing alignment on 16:9 and 9:16 videos at two window sizes and full screen, compare sync against real network seeks, touch viewing on a phone. Seek-bar markers still don't show in full screen. XCTest couldn't run on the build Mac (the desktop change is decode-only and `swift build` passes).
+Not verified by hand: drawing alignment on 16:9 and 9:16 videos at two window sizes and full screen, compare sync against real network seeks, touch viewing on a phone. XCTest couldn't run on the build Mac (the desktop change is decode-only and `swift build` passes).
 
-Follow-ups: export comments as markers/EDL for Premiere/Resolve, approval statuses, wipe/overlay compare, drawing on touch, backfill `fps` for older recordings.
+Follow-ups: Premiere marker import (FCP XML), wipe/overlay compare, drawing on touch.
 
 ## Open follow-ups (next milestones to spec)
 
@@ -574,6 +576,6 @@ Follow-ups: export comments as markers/EDL for Premiere/Resolve, approval status
 
 - **`npm run desktop-smoke` fails its last step** (seen 2026-11-22): the fixture note `201803ac…` is no longer among the 50 most recent audio items the smoke reads, so "known documentary note keeps its manual title" cannot find it. Steps 1–7 pass. Needs a pinned fixture lookup by id.
 - **`tests/unit/recording-update.test.ts` can time out under load** (seen 2026-11-22 at load average ~30): it is a bare dynamic import with the default 5 s timeout.
-- **Six recordings stuck since 2026-11-14** (one `transcribing`, five `uploading`), from the day of the pooler incident. Not cleaned up.
+- ~~**Six recordings stuck since 2026-11-14**~~: checked 2026-11-29. The two still listed as `transcribing`/`uploading` were trashed that day (the purge reaper removes them); the rest now read `failed`. Nothing live is stuck.
 
 See open issues: https://github.com/Deducer/loom-clone/issues

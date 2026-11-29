@@ -16,6 +16,7 @@ export type StackVersion = {
   title: string | null;
   status: (typeof mediaObjects.$inferSelect)["status"];
   versionNumber: number | null;
+  reviewStatus: "approved" | "needs_changes" | null;
   createdAt: Date;
   /** 1-based position among the live versions. */
   number: number;
@@ -78,6 +79,7 @@ export async function listStack(rec: {
       title: mediaObjects.title,
       status: mediaObjects.status,
       versionNumber: mediaObjects.versionNumber,
+      reviewStatus: mediaObjects.reviewStatus,
       createdAt: mediaObjects.createdAt,
     })
     .from(mediaObjects)
