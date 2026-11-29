@@ -43,6 +43,8 @@ type Props = {
   /** Choosing a tool pauses the player and anchors the draft. */
   onToolChange?: (tool: DrawTool | null) => void;
   onShowDraft?: () => void;
+  /** Undo the last mark (the shell keeps the redo history; ⌘Z / ⇧⌘Z too). */
+  onUndo?: () => void;
   /** Reply variant: posts into this thread, no toolbar. */
   parentId?: string;
   onCancel?: () => void;
@@ -65,6 +67,7 @@ export function CommentForm({
   onDraftChange,
   onToolChange,
   onShowDraft,
+  onUndo,
   parentId,
   onCancel,
 }: Props) {
@@ -119,15 +122,6 @@ export function CommentForm({
     }
     setHint(null);
     update({ endSec: now });
-  }
-
-  function undo() {
-    const strokes = d.annotation.strokes ?? [];
-    if (strokes.length > 0) {
-      update({ annotation: { ...d.annotation, strokes: strokes.slice(0, -1) } });
-    } else if (d.annotation.pin) {
-      update({ annotation: { ...d.annotation, pin: undefined } });
-    }
   }
 
   async function onSubmit(e: React.FormEvent) {
@@ -275,10 +269,10 @@ export function CommentForm({
         <span className="mx-1 h-4 w-px bg-border" aria-hidden />
         <button
           type="button"
-          title="Undo"
+          title="Undo (⌘Z)"
           aria-label="Undo last mark"
           disabled={!hasDrawing}
-          onClick={undo}
+          onClick={onUndo}
           className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-muted hover:bg-bg-elevated hover:text-text disabled:opacity-40"
         >
           <Undo2 className="h-3.5 w-3.5" />

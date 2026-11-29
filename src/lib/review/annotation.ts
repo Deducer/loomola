@@ -51,6 +51,32 @@ export const annotationSchema = z
 export type ReviewAnnotation = z.infer<typeof annotationSchema>;
 export type AnnotationStroke = NonNullable<ReviewAnnotation["strokes"]>[number];
 
+/** A mark taken off by undo, kept so redo can put it back. */
+export type RemovedMark =
+  | { stroke: AnnotationStroke }
+  | { pin: NonNullable<ReviewAnnotation["pin"]> };
+
+/** Take off the last stroke, or the pin once no strokes are left. */
+export function undoMark(a: ReviewAnnotation): { annotation: ReviewAnnotation; removed: RemovedMark | null } {
+  const strokes = a.strokes ?? [];
+  if (strokes.length > 0) {
+    return {
+      annotation: { ...a, strokes: strokes.slice(0, -1) },
+      removed: { stroke: strokes[strokes.length - 1] },
+    };
+  }
+  if (a.pin) {
+    const { pin, ...rest } = a;
+    return { annotation: rest, removed: { pin } };
+  }
+  return { annotation: a, removed: null };
+}
+
+export function redoMark(a: ReviewAnnotation, mark: RemovedMark): ReviewAnnotation {
+  if ("pin" in mark) return { ...a, pin: mark.pin };
+  return { ...a, strokes: [...(a.strokes ?? []), mark.stroke] };
+}
+
 /** Serialised size, for refusing a new mark before the server would. */
 export function annotationBytes(a: ReviewAnnotation): number {
   return JSON.stringify(a).length;

@@ -23,6 +23,7 @@ export function CommentsSection({
   onDraftChange,
   onToolChange,
   onShowDraft,
+  onUndo,
   showForm = true,
 }: {
   threads: CommentThread[];
@@ -41,6 +42,7 @@ export function CommentsSection({
   onDraftChange: (next: ReviewDraft) => void;
   onToolChange: (tool: DrawTool | null) => void;
   onShowDraft: () => void;
+  onUndo: () => void;
   showForm?: boolean;
 }) {
   return (
@@ -74,6 +76,7 @@ export function CommentsSection({
           onDraftChange={onDraftChange}
           onToolChange={onToolChange}
           onShowDraft={onShowDraft}
+          onUndo={onUndo}
         />
       )}
     </div>

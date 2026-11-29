@@ -4,7 +4,9 @@ import {
   MAX_STROKES,
   isEmptyAnnotation,
   parseAnnotation,
+  redoMark,
   simplifyStroke,
+  undoMark,
 } from "@/lib/review/annotation";
 import { parseCommentInput } from "@/lib/review/comment-input";
 
@@ -106,5 +108,24 @@ describe("parseCommentInput", () => {
   it("keeps the old required-field checks", () => {
     expect(parseCommentInput({ ...base, body: " " })).toEqual({ ok: false, error: "missing_fields" });
     expect(parseCommentInput({ ...base, email: "x" })).toEqual({ ok: false, error: "bad_email" });
+  });
+});
+
+describe("undoMark / redoMark", () => {
+  const s1 = { tool: "pen" as const, color: "#FF4D4F" as const, width: 0.004, points: [[0.1, 0.1], [0.2, 0.2]] as Array<[number, number]> };
+  const s2 = { ...s1, tool: "arrow" as const };
+
+  it("takes strokes off newest first, then the pin, and puts them back in order", () => {
+    let a: import("@/lib/review/annotation").ReviewAnnotation = { pin: { x: 0.5, y: 0.5 }, strokes: [s1, s2] };
+    const stack = [];
+    for (let i = 0; i < 3; i++) {
+      const r = undoMark(a);
+      a = r.annotation;
+      stack.push(r.removed!);
+    }
+    expect(isEmptyAnnotation(a)).toBe(true);
+    expect(undoMark(a).removed).toBeNull();
+    while (stack.length) a = redoMark(a, stack.pop()!);
+    expect(a).toEqual({ pin: { x: 0.5, y: 0.5 }, strokes: [s1, s2] });
   });
 });

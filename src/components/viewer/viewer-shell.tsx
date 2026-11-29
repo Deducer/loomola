@@ -26,6 +26,9 @@ import {
   MAX_STROKES,
   annotationBytes,
   isEmptyAnnotation,
+  redoMark,
+  undoMark,
+  type RemovedMark,
 } from "@/lib/review/annotation";
 import { effectiveFps, snapToFrame } from "@/lib/review/frames";
 import {
@@ -116,6 +119,10 @@ export function ViewerShell({
   const [activeId, setActiveId] = useState<string | null>(null);
   const activeThread = threads.find((t) => t.id === activeId) ?? null;
   const [draft, setDraft] = useState<ReviewDraft>(EMPTY_DRAFT);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  // Marks taken off by undo, newest last; any new mark or a clear empties it.
+  const redoRef = useRef<RemovedMark[]>([]);
   const [tabRequest, setTabRequest] = useState<{ tab: "comments"; nonce: number } | null>(null);
 
   const addComment = useCallback((c: ReviewComment) => {
@@ -187,6 +194,7 @@ export function ViewerShell({
       if ((annotation.strokes?.length ?? 0) >= MAX_STROKES) {
         toast.message(`${MAX_STROKES} marks is the most one comment can hold.`);
       }
+      redoRef.current = [];
       setDraft((d) => ({
         ...d,
         annotation,
@@ -198,6 +206,51 @@ export function ViewerShell({
     },
     [fpsEff]
   );
+
+  const undoLastMark = useCallback(() => {
+    const d = draftRef.current;
+    const { annotation, removed } = undoMark(d.annotation);
+    if (!removed) return;
+    redoRef.current.push(removed);
+    setDraft({ ...d, annotation });
+  }, []);
+
+  const redoLastMark = useCallback(() => {
+    const mark = redoRef.current.pop();
+    if (!mark) return;
+    const d = draftRef.current;
+    setDraft({ ...d, annotation: redoMark(d.annotation, mark) });
+  }, []);
+
+  // ⌘Z / Ctrl+Z undoes the last mark, ⇧⌘Z / Ctrl+Y redoes it. Only while
+  // there's a drawing to act on, and never in a text field (there ⌘Z
+  // undoes typing).
+  useEffect(() => {
+    if (!showCommentForm) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      const key = e.key.toLowerCase();
+      const redo = (key === "z" && e.shiftKey) || (key === "y" && e.ctrlKey && !e.metaKey);
+      const undo = key === "z" && !e.shiftKey;
+      if (undo && !isEmptyAnnotation(draftRef.current.annotation)) {
+        e.preventDefault();
+        undoLastMark();
+      } else if (redo && redoRef.current.length > 0) {
+        e.preventDefault();
+        redoLastMark();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showCommentForm, undoLastMark, redoLastMark]);
+
+  const setDraftFromForm = useCallback((next: ReviewDraft) => {
+    // Clear, discard and post empty the drawing: nothing left to redo.
+    if (isEmptyAnnotation(next.annotation)) redoRef.current = [];
+    setDraft(next);
+  }, []);
 
   const showDraft = useCallback(() => {
     if (draft.anchorSec === null) return;
@@ -349,9 +402,10 @@ export function ViewerShell({
           onCommentAdded={addComment}
           onCommentChanged={replaceComment}
           draft={draft}
-          onDraftChange={setDraft}
+          onDraftChange={setDraftFromForm}
           onToolChange={changeTool}
           onShowDraft={showDraft}
+          onUndo={undoLastMark}
           showForm={showCommentForm}
         />
       }
