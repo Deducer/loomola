@@ -36,7 +36,8 @@ cat >"$plist" <<PLIST
     <string>-lc</string>
     <string>f="\$HOME/Library/Application Support/LoomolaUpdater/src/desktop/scripts/auto-update.sh"; d="\$HOME/Library/Application Support/LoomolaUpdater"; [ -f "\$f" ] &amp;&amp; cp "\$f" "\$d/.auto-update.sh.new" &amp;&amp; chmod +x "\$d/.auto-update.sh.new" &amp;&amp; mv "\$d/.auto-update.sh.new" "\$d/auto-update.sh"; exec "\$HOME/Library/Application Support/LoomolaUpdater/auto-update.sh"</string>
   </array>
-  <key>StartInterval</key><integer>1800</integer>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>4</integer><key>Minute</key><integer>15</integer></dict>
   <key>RunAtLoad</key><true/>
   <key>LimitLoadToSessionType</key><string>Aqua</string>
   <key>ProcessType</key><string>Background</string>
@@ -47,4 +48,4 @@ cat >"$plist" <<PLIST
 PLIST
 
 launchctl bootstrap "gui/$uid" "$plist"
-echo "Installed $label: checks every 30 min. Log: ~/Library/Logs/loomola-autoupdate.log"
+echo "Installed $label: checks daily at 04:15 (or on wake if asleep then) and at login. Log: ~/Library/Logs/loomola-autoupdate.log"

@@ -1,7 +1,8 @@
 #!/bin/zsh
 # Loomola desktop auto-update. Run by the launchd agent that
-# scripts/install-auto-update.sh sets up (every 30 minutes, in the logged-in
-# session, where codesign can use the keychain).
+# scripts/install-auto-update.sh sets up (daily at 04:15 and at login, in the
+# logged-in session, where codesign can use the keychain). After pushing a
+# desktop change, run it with --force on each Mac to update right away.
 #
 # Each run:
 #   1. fetches origin/main into the dev checkout (no checkout, no pull: the
@@ -49,7 +50,9 @@ main() {
 
   git -C "$repo" fetch --quiet origin main 2>/dev/null || { log "fetch failed; will retry"; return 0; }
   local target
-  target="$(git -C "$repo" rev-list -1 origin/main -- desktop)"
+  # Only commits that change the app itself; scripts and tests don't need a
+  # rebuild (re-run install-auto-update.sh to pick up a new script).
+  target="$(git -C "$repo" rev-list -1 origin/main -- desktop ':(exclude)desktop/scripts' ':(exclude)desktop/Tests')"
   [[ -n "$target" ]] || { log "no desktop commit on origin/main?"; return 0; }
 
   local installed
