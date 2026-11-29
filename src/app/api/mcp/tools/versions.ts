@@ -70,10 +70,12 @@ export function registerVersionTools(server: McpServer): void {
       if (!media || media.type !== "video") {
         return errorContent("not_found", `No video matches "${input.recording}".`);
       }
-      await db
+      const updated = await db
         .update(mediaObjects)
         .set({ reviewStatus: input.status, updatedAt: sql`now()` })
-        .where(and(eq(mediaObjects.id, media.id), eq(mediaObjects.ownerId, ownerId), isNull(mediaObjects.deletedAt)));
+        .where(and(eq(mediaObjects.id, media.id), eq(mediaObjects.ownerId, ownerId), isNull(mediaObjects.deletedAt)))
+        .returning({ id: mediaObjects.id });
+      if (updated.length === 0) return errorContent("not_found", `No video matches "${input.recording}".`);
       return jsonContent({ ok: true, recordingId: media.id, slug: media.slug, reviewStatus: input.status });
     }
   );

@@ -46,6 +46,19 @@ export function CommentMarkersOverlay({
     setMounted(true);
   }, []);
 
+  // Hide with Plyr's controls (same rule as the chapter overlay), so markers
+  // don't sit over an idle video, which full screen makes the usual case.
+  const [controlsHidden, setControlsHidden] = useState(false);
+  useEffect(() => {
+    const root = progressEl?.closest(".plyr");
+    if (!root) return;
+    const update = () => setControlsHidden(root.classList.contains("plyr--hide-controls"));
+    update();
+    const mo = new MutationObserver(update);
+    mo.observe(root, { attributes: true, attributeFilter: ["class"] });
+    return () => mo.disconnect();
+  }, [progressEl]);
+
   // In full screen the browser shows only the full-screen element, so the
   // markers move into it (position: fixed still tracks the bar there).
   const [fullscreenEl, setFullscreenEl] = useState<Element | null>(null);
@@ -92,9 +105,15 @@ export function CommentMarkersOverlay({
     // element is new, and the cached rect would skip its first paint.
   }, [progressEl, fullscreenEl]);
 
+  // Another element is full screen (the other compare player): its bar
+  // isn't ours, so draw nothing rather than float over it.
+  const elsewhereFullscreen = !!fullscreenEl && !!progressEl && !fullscreenEl.contains(progressEl);
+
   if (
     !mounted ||
     !progressEl ||
+    elsewhereFullscreen ||
+    controlsHidden ||
     totalDuration <= 0 ||
     threads.length === 0
   ) {

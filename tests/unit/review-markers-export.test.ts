@@ -16,10 +16,19 @@ const c = (id: string, t: number, extra: Partial<ReviewComment> = {}): ReviewCom
 });
 
 describe("timelineTimecode", () => {
-  it("offsets by the timeline start and counts whole frames", () => {
+  it("labels a frame count at the timebase, offset by the timeline start", () => {
     expect(timelineTimecode(0, 24)).toBe("01:00:00:00");
-    expect(timelineTimecode(62 + 7.5 / 24, 24)).toBe("01:01:02:07");
-    expect(timelineTimecode(1, 30, 0)).toBe("00:00:01:00");
+    expect(timelineTimecode(62 * 24 + 7, 24)).toBe("01:01:02:07");
+    expect(timelineTimecode(30, 30, 0)).toBe("00:00:01:00");
+  });
+});
+
+describe("29.97 footage", () => {
+  it("counts real frames, so an hour in lands on frame 107892, not 108000", () => {
+    const fps = 30000 / 1001;
+    const edl = buildMarkersEdl(buildThreads([c("a", 3600)]), { title: "x", fps });
+    // 3600 s × 29.97 = 107892 frames → 00:59:56:12 of 30-frame NDF timecode.
+    expect(edl).toContain("01:59:56:12");
   });
 });
 
@@ -44,10 +53,17 @@ describe("buildMarkersEdl", () => {
 });
 
 describe("buildCommentsCsv", () => {
+  it("defuses formulas in visitor text", () => {
+    const csv = buildCommentsCsv(buildThreads([c("a", 1, { commenterName: "=HYPERLINK(1)", body: "-2+3" })]), null);
+    expect(csv).toContain(`"'=HYPERLINK(1)"`);
+    expect(csv).toContain(`"'-2+3"`);
+  });
+
   it("lists comments and replies, quoting where needed", () => {
     const csv = buildCommentsCsv(buildThreads([c("a", 2, { body: 'Say "hi", ok' }), c("r", 2, { parentId: "a" })]), 24);
     const lines = csv.trim().split("\r\n");
     expect(lines).toHaveLength(3);
+    expect(csv.startsWith("\uFEFF")).toBe(true);
     expect(lines[1]).toContain('"Say ""hi"", ok"');
     expect(lines[2].split(",")[8]).toBe("1");
   });
