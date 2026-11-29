@@ -81,6 +81,9 @@ The local app is production-grade for Ian's single-user workflow. It includes:
   meeting detection.
 - Realtime Obsidian sync trigger with a polling backup.
 - Local installer and local DMG builder.
+- "Ready" notifications: while the app is open, a macOS notification when a
+  video or note finishes processing or fails; click to open its page
+  (Settings → Notifications → "Notify when a recording is ready").
 
 The implementation spec lives at:
 
@@ -361,16 +364,35 @@ Run workflow (dry_run: true) — expected: green build on the runner, an uploade
 
 ## Auto-updates
 
-Use Sparkle 2 after the signed DMG flow works.
+For a Mac that builds from this repo (the maintainer's), a LaunchAgent keeps
+the installed app current with `main`:
 
-Expected hosting:
-
-```text
-https://loom.dissonance.cloud/desktop/appcast.xml
-https://loom.dissonance.cloud/desktop/LoomDesktop-<version>.dmg
+```bash
+desktop/scripts/install-auto-update.sh              # set up (or refresh) the agent
+desktop/scripts/install-auto-update.sh --uninstall  # remove it
+desktop/scripts/auto-update.sh --force              # update now
 ```
 
-Sparkle keys must be generated and stored outside the repo.
+It checks once a day at 04:15 (on wake if the Mac was asleep then) and at
+login. A check is a `git fetch` in the dev checkout, which it never changes;
+when the newest commit that touches the app (not `desktop/scripts` or
+`desktop/Tests`) is newer than the installed bundle, it builds in a separate
+worktree (`~/Library/Application Support/LoomolaUpdater/src`) and reinstalls:
+
+- never during a recording, its start, an upload or a Recovery upload (the app
+  keeps `~/Library/Application Support/LoomDesktop/capture-active` fresh, and
+  the installer checks it again after the build, before quitting the app);
+- only after 10 idle minutes when Loomola is running, and it relaunches only if
+  it was running;
+- a build of uncommitted changes, or of a branch (for a week), is left alone;
+  a `main` that fails to build is skipped until `main` moves on.
+
+The agent runs in the logged-in session, so it can sign even where the
+keychain is locked over SSH. Over SSH, run `--force` as a one-shot
+`launchctl submit` job. Log: `~/Library/Logs/loomola-autoupdate.log`.
+
+For other people's Macs, the plan is still Sparkle 2 on top of the signed DMG
+flow (appcast and DMG hosted by the instance, keys kept outside the repo).
 
 ## First Implementation Slice
 
