@@ -82,3 +82,91 @@ export function buildCommentsCsv(threads: CommentThread[], fps: number | null): 
   // BOM so Excel reads UTF-8 names correctly.
   return "\uFEFF" + rows.join("\r\n") + "\r\n";
 }
+
+// ---------------------------------------------------------------------------
+// Final Cut Pro (FCPXML 1.10, Final Cut 10.6 and later)
+// ---------------------------------------------------------------------------
+
+/** Rational frame duration Final Cut expects: NTSC rates are 1001/30000
+ *  and friends, everything else 1/fps. */
+export function frameDurationFor(fps: number): { num: number; den: number } {
+  const ntsc = Math.round(fps * 1.001);
+  if (Math.abs(fps - ntsc / 1.001) < 0.01 && Math.abs(fps - Math.round(fps)) > 0.01) {
+    return { num: 1001, den: ntsc * 1000 };
+  }
+  return { num: 1, den: Math.max(1, Math.round(fps)) };
+}
+
+function xmlAttr(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+    .replace(/[\r\n\t]+/g, " ");
+}
+
+/**
+ * One browser clip carrying every comment as a marker, plus a project with
+ * that clip, so either can be dropped onto the real timeline at 0 and the
+ * markers line up with the draft. Open comments are to-do markers, resolved
+ * ones completed (ticked in the timeline index); replies go in the note.
+ * The media points at `mediaFilename` and is usually offline on import:
+ * markers still show, and File > Relink Files picks up the downloaded MP4.
+ */
+export function buildMarkersFcpxml(
+  threads: CommentThread[],
+  opts: {
+    title: string;
+    mediaFilename: string;
+    durationSec: number;
+    fps: number | null;
+    width: number;
+    height: number;
+    hasAudio: boolean;
+  }
+): string {
+  const { num, den } = frameDurationFor(opts.fps && opts.fps > 0 ? opts.fps : 30);
+  const rate = den / num;
+  const t = (frames: number) => `${frames * num}/${den}s`;
+  const totalFrames = Math.max(1, Math.ceil(opts.durationSec * rate - 1e-6));
+  const duration = t(totalFrames);
+  const name = xmlAttr(opts.title);
+  const markers = threads
+    .map((th) => {
+      const start = Math.min(totalFrames - 1, frameIndex(th.timestampSec, rate));
+      const len = Math.max(1, th.endSec != null ? frameIndex(th.endSec, rate) - start : 1);
+      const note = th.replies.map((r) => `${r.commenterName}: ${r.body}`).join(" / ");
+      return `          <marker start="${t(start)}" duration="${t(len)}" value="${xmlAttr(markerNote(th))}" completed="${th.resolvedAt ? 1 : 0}"${note ? ` note="${xmlAttr(note)}"` : ""}/>`;
+    })
+    .join("\n");
+  const clip = (indent: string) =>
+    `${indent}<asset-clip ref="r2" offset="0s" name="${name}" duration="${duration}" format="r1" tcFormat="NDF">\n` +
+    markers.replace(/^/gm, indent.slice(10)) +
+    (markers ? "\n" : "") +
+    `${indent}</asset-clip>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.10">
+  <resources>
+    <format id="r1" frameDuration="${num}/${den}s" width="${opts.width}" height="${opts.height}"/>
+    <asset id="r2" name="${name}" start="0s" duration="${duration}" hasVideo="1" format="r1"${opts.hasAudio ? ' hasAudio="1" audioSources="1" audioChannels="2" audioRate="48000"' : ""}>
+      <media-rep kind="original-media" src="file:///${encodeURIComponent(opts.mediaFilename)}" suggestedFilename="${xmlAttr(opts.mediaFilename)}"/>
+    </asset>
+  </resources>
+  <library>
+    <event name="Loomola review">
+${clip("          ")}
+      <project name="${name} (comments)">
+        <sequence format="r1" duration="${duration}" tcStart="0s" tcFormat="NDF"${opts.hasAudio ? ' audioLayout="stereo" audioRate="48k"' : ""}>
+          <spine>
+${clip("            ")}
+          </spine>
+        </sequence>
+      </project>
+    </event>
+  </library>
+</fcpxml>
+`;
+}

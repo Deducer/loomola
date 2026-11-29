@@ -141,12 +141,13 @@ export default async function EditRecordingPage({
     ? (transcript.wordTimestamps as Word[])
     : [];
   const commentRows = rawComments.map(toReviewComment);
-  // Comments as editor markers: Resolve imports the EDL as timeline markers.
+  // Comments as Final Cut markers (FCPXML). The route also serves a Resolve
+  // EDL (?format=edl) for anyone who needs it.
   if (commentRows.length > 0) {
     allDownloads.push(
       {
-        kind: "Comment markers (Resolve EDL)",
-        href: `/api/recordings/${rec.id}/comments-export?format=edl`,
+        kind: "Comment markers (Final Cut)",
+        href: `/api/recordings/${rec.id}/comments-export?format=fcpxml`,
       },
       {
         kind: "Comments CSV",

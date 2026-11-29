@@ -541,13 +541,13 @@ Frame.io-style review on share pages, for review links on AI film drafts. Spec: 
 | Desktop ready alerts | macOS notification when a video or note finishes processing (or fails) while the app is open; click opens its page. Settings toggle. |
 | Desktop auto-update | LaunchAgent on each Mac (`desktop/scripts/install-auto-update.sh`) reinstalls the app from origin/main once a day (04:15, or on wake) and at login after a desktop push, only when idle and never during a recording or upload. |
 
-Review polish (2026-11-29): owner-set **review status** (Approved / Needs changes) on the share page, version switcher, edit page and dashboard cards, plus MCP `loomola_set_review_status` and `loomola review`; **comment export** as a DaVinci Resolve marker EDL and a CSV (edit page Downloads); seek-bar markers now show in **full screen**; `fps` backfilled for the 57 older videos (`scripts/backfill-fps.ts`).
+Review polish (2026-11-29): owner-set **review status** (Approved / Needs changes) on the share page, version switcher, edit page and dashboard cards, plus MCP `loomola_set_review_status` and `loomola review`; **comment export** for Final Cut (FCPXML clip with every comment as a to-do marker) and as a CSV on the edit page, plus a Resolve EDL from the API; seek-bar markers now show in **full screen**; `fps` backfilled for the 57 older videos (`scripts/backfill-fps.ts`).
 
 Also changed: visitor comment limit 3 → 10 per 5 minutes; the owner's own replies skip the limit and the email.
 
 Not verified by hand: drawing alignment on 16:9 and 9:16 videos at two window sizes and full screen, compare sync against real network seeks, touch viewing on a phone. XCTest couldn't run on the build Mac (the desktop change is decode-only and `swift build` passes).
 
-Follow-ups: Premiere marker import (FCP XML), wipe/overlay compare, drawing on touch.
+Follow-ups: wipe/overlay compare, drawing on touch.
 
 ## Open follow-ups (next milestones to spec)
 

@@ -68,3 +68,44 @@ describe("buildCommentsCsv", () => {
     expect(lines[2].split(",")[8]).toBe("1");
   });
 });
+
+import { buildMarkersFcpxml, frameDurationFor } from "@/lib/review/markers-export";
+
+describe("frameDurationFor", () => {
+  it("uses 1001-based durations for NTSC rates", () => {
+    expect(frameDurationFor(30000 / 1001)).toEqual({ num: 1001, den: 30000 });
+    expect(frameDurationFor(23.976)).toEqual({ num: 1001, den: 24000 });
+    expect(frameDurationFor(25)).toEqual({ num: 1, den: 25 });
+    expect(frameDurationFor(60)).toEqual({ num: 1, den: 60 });
+  });
+});
+
+describe("buildMarkersFcpxml", () => {
+  const threads = buildThreads([
+    c("a", 2.5, { body: 'Too "dark" & <flat>' }),
+    c("b", 10, { endSec: 12, resolvedAt: "2026-11-29T11:00:00.000Z" }),
+    c("r", 2.5, { parentId: "a", body: "agreed" }),
+  ]);
+  const xml = buildMarkersFcpxml(threads, {
+    title: "Hero v3",
+    mediaFilename: "abc-playback.mp4",
+    durationSec: 30,
+    fps: 24,
+    width: 1080,
+    height: 1920,
+    hasAudio: true,
+  });
+
+  it("puts frame-aligned to-do markers on the clip, resolved ones completed", () => {
+    expect(xml).toContain('<fcpxml version="1.10">');
+    expect(xml).toContain('<format id="r1" frameDuration="1/24s" width="1080" height="1920"/>');
+    expect(xml).toContain('<marker start="60/24s" duration="1/24s" value="#1 Ana: Too &quot;dark&quot; &amp; &lt;flat&gt; (+1 reply)" completed="0" note="Ana: agreed"/>');
+    expect(xml).toContain('<marker start="240/24s" duration="48/24s" value="#2 Ana: note b" completed="1"/>');
+  });
+
+  it("references the downloadable file and has a browser clip and a project", () => {
+    expect(xml).toContain('src="file:///abc-playback.mp4"');
+    expect(xml.match(/<asset-clip /g)).toHaveLength(2);
+    expect(xml).toContain('<project name="Hero v3 (comments)">');
+  });
+});

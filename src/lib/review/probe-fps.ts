@@ -47,3 +47,41 @@ export function probeFps(url: string): Promise<number | null> {
     });
   });
 }
+
+export type VideoInfo = { width: number; height: number; fps: number | null; hasAudio: boolean };
+
+/** Frame size, rate and whether there's sound, for describing the file to
+ *  an editor (FCPXML). Header-only read over the signed URL. */
+export function probeVideoInfo(url: string): Promise<VideoInfo> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(
+      ffprobePath,
+      ["-v", "error", "-show_entries", "stream=codec_type,width,height,avg_frame_rate,r_frame_rate", "-of", "json", url],
+      { stdio: ["ignore", "pipe", "pipe"] }
+    );
+    const chunks: Buffer[] = [];
+    proc.stdout.on("data", (c) => chunks.push(c));
+    proc.on("error", reject);
+    const timer = setTimeout(() => proc.kill("SIGKILL"), 30_000);
+    proc.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0) return reject(new Error(`ffprobe exited with ${code}`));
+      try {
+        const streams =
+          (JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+            streams?: Array<{ codec_type?: string; width?: number; height?: number; avg_frame_rate?: string; r_frame_rate?: string }>;
+          }).streams ?? [];
+        const v = streams.find((s) => s.codec_type === "video");
+        if (!v?.width || !v.height) return reject(new Error("no video stream"));
+        resolve({
+          width: v.width,
+          height: v.height,
+          fps: parseFrameRate(v.r_frame_rate) ?? parseFrameRate(v.avg_frame_rate),
+          hasAudio: streams.some((s) => s.codec_type === "audio"),
+        });
+      } catch (err) {
+        reject(err);
+      }
+    });
+  });
+}
