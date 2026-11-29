@@ -37,7 +37,10 @@ const NO_CHAPTERS: Array<{ start_sec: number; title: string }> = [];
 function useCompareSync(
   primaryRef: RefObject<VideoPlayerHandle | null>,
   followerRef: RefObject<VideoPlayerHandle | null>,
-  fps: number
+  fps: number,
+  /** Changes when either side's version changes: the players remount with
+   *  new <video> elements, so the listeners must re-bind. */
+  pairKey: string
 ) {
   useEffect(() => {
     const a = primaryRef.current?.getVideoElement();
@@ -114,7 +117,7 @@ function useCompareSync(
       unbindB();
       window.clearInterval(timer);
     };
-  }, [primaryRef, followerRef, fps]);
+  }, [primaryRef, followerRef, fps, pairKey]);
 }
 
 export function CompareView({
@@ -144,7 +147,7 @@ export function CompareView({
   const [leftPlaying, setLeftPlaying] = useState(false);
   const [activeLeftId, setActiveLeftId] = useState<string | null>(null);
   const fps = effectiveFps(primaryFps);
-  useCompareSync(primaryRef, leftRef, fps);
+  useCompareSync(primaryRef, leftRef, fps, `${left.slug}|${currentSlug}`);
 
   const leftThreads = useMemo(() => buildThreads(left.comments), [left.comments]);
   const leftMarkers = useMemo(() => filterThreads(leftThreads, "open"), [leftThreads]);
@@ -217,6 +220,7 @@ export function CompareView({
             </Link>
           </div>
           <VideoPlayer
+            key={left.slug}
             ref={leftRef}
             slug={left.slug}
             initialSignedUrl={left.signedUrl}

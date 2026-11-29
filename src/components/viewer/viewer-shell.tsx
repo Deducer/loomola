@@ -321,6 +321,8 @@ export function ViewerShell({
 
   const mainPlayer = (muted?: boolean) => (
       <VideoPlayer
+        // A new version (switcher, ?v=) is a new video: start a fresh player.
+        key={slug}
         ref={playerRef}
         slug={slug}
         initialSignedUrl={signedVideoUrl}

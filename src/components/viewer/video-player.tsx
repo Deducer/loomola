@@ -91,6 +91,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const chaptersKey = JSON.stringify(chapters);
+  // Keep the first signed URL. router.refresh() (after every comment) hands
+  // down a freshly signed one; letting it reach <video src> reloads the
+  // video from 0:00. An expired URL is replaced by refreshUrl() instead,
+  // which keeps the playhead.
+  const [src] = useState(initialSignedUrl);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const plyrRef = useRef<any>(null);
   const [error, setError] = useState<string | null>(null);
@@ -446,7 +451,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
     >
       <video
         ref={videoRef}
-        src={initialSignedUrl}
+        src={src}
         controls
         playsInline
         preload="metadata"
