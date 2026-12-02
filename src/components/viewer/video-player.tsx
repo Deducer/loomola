@@ -15,6 +15,9 @@ import { Seekbar } from "./seekbar";
 import { effectiveFps, stepFrame } from "@/lib/review/frames";
 import type { CommentThread } from "@/lib/review/comments";
 
+/** Loom skips 6 s (J / L, ← / →); the skip buttons use the same. */
+const SKIP_SECONDS = 6;
+
 export type Chapter = { start_sec: number; title: string };
 
 export type VideoPlayerHandle = {
@@ -141,6 +144,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         // Review shortcuts (Space, arrows = one frame while paused) are
         // handled below; Plyr's own would seek 10 s on the same keys.
         keyboard: { focused: false, global: false },
+        // Skip buttons jump 6 s, matching Loom's J/L and arrow-key skip.
+        seekTime: SKIP_SECONDS,
         toggleInvert: false,
         displayDuration: true,
         // Chrome reports Infinity for <video>.duration on MediaRecorder
@@ -163,7 +168,9 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
           : {}),
         controls: [
           "play-large",
+          "rewind",
           "play",
+          "fast-forward",
           "progress",
           "current-time",
           "duration",
@@ -353,6 +360,17 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   const stepRef = useRef(step);
   stepRef.current = step;
 
+  function skip(dir: 1 | -1) {
+    const video = videoRef.current;
+    if (!video || lockRef.current) return;
+    const end = durationRef.current || video.duration;
+    const target = video.currentTime + dir * SKIP_SECONDS;
+    seekTo(Math.max(0, isFinite(end) && end > 0 ? Math.min(target, end) : target));
+  }
+
+  const skipRef = useRef(skip);
+  skipRef.current = skip;
+
   useImperativeHandle(ref, () => ({
     seek: seekTo,
     getCurrentTime: () => plyrRef.current?.currentTime ?? videoRef.current?.currentTime ?? 0,
@@ -366,7 +384,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   }));
 
   // Review shortcuts. Space toggles play; while paused ←/→ (and , / .) step
-  // one frame, while playing ←/→ jump 5 s. Ignored while typing.
+  // one frame, while playing ←/→ jump 6 s; J / L always jump 6 s (Loom's
+  // keys). Ignored while typing.
   useEffect(() => {
     if (!keyboard) return;
     const onKey = (e: KeyboardEvent) => {
@@ -393,11 +412,16 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         stepRef.current(e.key === "." ? 1 : -1);
         return;
       }
+      if (e.key === "j" || e.key === "J" || e.key === "l" || e.key === "L") {
+        e.preventDefault();
+        skipRef.current(e.key.toLowerCase() === "l" ? 1 : -1);
+        return;
+      }
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         e.preventDefault();
         const dir = e.key === "ArrowRight" ? 1 : -1;
         if (video.paused) stepRef.current(dir);
-        else seekTo(Math.max(0, video.currentTime + dir * 5));
+        else skipRef.current(dir);
       }
     };
     window.addEventListener("keydown", onKey);

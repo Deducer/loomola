@@ -240,6 +240,15 @@ html, body {
 .plyr-rounded .plyr__controls {
   padding-top: 14px;
 }
+/* Rewind / play / forward sit together on the left. Plyr pushes the rest
+   right with an auto margin on the first item, which is now rewind, so
+   move that gap to after the forward button. */
+.plyr-rounded .plyr__controls .plyr__controls__item:first-child {
+  margin-right: 0;
+}
+.plyr-rounded .plyr__controls [data-plyr="fast-forward"] {
+  margin-right: auto;
+}
 
 /*
  * Volume control: hide the slider until the user hovers (or focuses
