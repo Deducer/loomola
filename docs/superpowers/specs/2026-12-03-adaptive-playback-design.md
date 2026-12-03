@@ -1,6 +1,6 @@
 # Adaptive playback and early viewing
 
-Status: draft, awaiting approval.
+Status: approved 2026-12-03.
 
 ## Why
 Share links are going to prospects and clients on unknown networks and devices. Playback must start quickly and keep going without the viewer touching anything.
