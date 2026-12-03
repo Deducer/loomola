@@ -1,11 +1,9 @@
 import { NextResponse } from "next/server";
 import { getRecordingRefBySlug } from "@/db/queries/recordings";
-import { enableHls } from "@/lib/feature-flags";
+import { activeHls } from "@/lib/playback/active-hls";
 import { masterPlaylist, rewriteMediaPlaylist, signedUrlTtl } from "@/lib/playback/playlists";
-import { isWatchable } from "@/lib/playback/watchable";
 import { getObjectText } from "@/lib/r2/get-object-text";
 import { presignGet } from "@/lib/r2/presigned-get";
-import { playbackKeyForComposite } from "@/lib/recordings/artifact-keys";
 import { canViewRecording } from "@/lib/viewer/can-view";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
@@ -28,18 +26,8 @@ export async function GET(
   if (!rec) return fail("not_found", 404);
   if (!(await canViewRecording(request, slug, rec))) return fail("locked", 403);
 
-  const hls = rec.hls;
-  if (
-    !enableHls(rec.id) ||
-    !hls?.renditions.length ||
-    !isWatchable(rec) ||
-    // Renditions are made from playback.mp4 of one composite; anything the row
-    // no longer names (an append, a trim re-encode) must not be served.
-    hls.compositeKey !== rec.r2CompositeKey ||
-    rec.playbackMp4Key !== playbackKeyForComposite(hls.compositeKey)
-  ) {
-    return fail("not_found", 404);
-  }
+  const hls = activeHls(rec);
+  if (!hls) return fail("not_found", 404);
 
   const playlistHeaders = { "Content-Type": "application/vnd.apple.mpegurl", ...NO_STORE };
 

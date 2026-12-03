@@ -22,6 +22,9 @@ import {
   ReviewStatusDot,
 } from "@/components/viewer/review-status";
 import { isNoSpeechTranscript } from "@/lib/transcript/no-speech";
+import { activeHls } from "@/lib/playback/active-hls";
+import { videoExtensionForKey } from "@/lib/recordings/artifact-keys";
+import { HlsBootFallback } from "@/components/viewer/hls-boot-fallback";
 import {
   playbackKeyFor,
   summaryPlaceholderFor,
@@ -195,6 +198,16 @@ export default async function SharePage({
   // Watchable as soon as the upload is whole, before transcript and AI finish.
   const playbackKey = playbackKeyFor(rec);
   const signedVideoUrl = playbackKey ? await presignGet(playbackKey) : null;
+  const renditions = activeHls(rec);
+  const hls = renditions
+    ? {
+        url: `/api/v/${slug}/hls/master.m3u8`,
+        names: renditions.renditions.map((r) => r.name),
+      }
+    : null;
+  const originalType = rec.r2CompositeKey
+    ? `video/${videoExtensionForKey(rec.r2CompositeKey)}`
+    : null;
   const playerAccent = accent ?? "#8b5cf6";
   const noSpeech = isNoSpeechTranscript(transcript);
   const transcriptPlaceholder = transcriptPlaceholderFor(rec.status, !!transcript);
@@ -296,6 +309,8 @@ export default async function SharePage({
             layout="split"
             slug={slug}
             signedVideoUrl={signedVideoUrl}
+            hls={hls}
+            originalType={hls ? originalType : null}
             accentColor={playerAccent}
             summary={rec.aiSummary}
             chapters={rec.aiChapters ?? []}
@@ -363,6 +378,7 @@ export default async function SharePage({
             )}
           </div>
         )}
+        {hls && !compareWith && <HlsBootFallback />}
       </main>
 
       <BrandFooter brand={brand} />

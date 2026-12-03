@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { VideoPlayer, type VideoPlayerHandle } from "./video-player";
+import type { HlsSource } from "./use-hls";
 import { TranscriptPanel } from "./transcript-panel";
 import { ChaptersList } from "./chapters-list";
 import { SummaryBlock } from "./summary-block";
@@ -63,6 +64,9 @@ export type ViewerShellProps = {
   previewThumbnailsVttUrl: string | null;
   /** Probed frame rate (null = unknown). */
   fps?: number | null;
+  /** Share page only: adaptive renditions and the source file's MIME type. */
+  hls?: HlsSource | null;
+  originalType?: string | null;
   afterPlayer?: ReactNode;
   stickyPlayer?: boolean;
   showCommentForm?: boolean;
@@ -95,6 +99,8 @@ export function ViewerShell({
   durationSec,
   previewThumbnailsVttUrl,
   fps = null,
+  hls = null,
+  originalType = null,
   afterPlayer,
   stickyPlayer = false,
   showCommentForm = true,
@@ -351,6 +357,9 @@ export function ViewerShell({
         // away from it while the tool is out.
         lockFrame={draft.tool !== null && !isEmptyAnnotation(draft.annotation)}
         muted={muted}
+        // Compare keeps two players frame-locked on their MP4s.
+        hls={compareWith ? null : hls}
+        originalType={originalType}
       />
   );
 

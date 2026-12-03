@@ -20,6 +20,11 @@ export async function POST(
   if (!(await canViewRecording(request, slug, rec))) {
     return NextResponse.json({ error: "locked" }, { status: 403 });
   }
-  const url = await presignGet(playbackKey);
+  // ?source=original: the uploaded file itself, for the player's Original
+  // quality. Same checks as above; nothing else becomes reachable.
+  const original = new URL(request.url).searchParams.get("source") === "original";
+  const key = original ? rec.r2CompositeKey : playbackKey;
+  if (!key) return NextResponse.json({ error: "no_original" }, { status: 404 });
+  const url = await presignGet(key);
   return NextResponse.json({ url });
 }

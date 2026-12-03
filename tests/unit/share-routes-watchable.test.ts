@@ -120,4 +120,43 @@ describe("POST /api/v/:slug/refresh-url", () => {
     vi.mocked(getOptionalAuthUser).mockResolvedValue({ id: "owner-1" } as never);
     expect((await post()).status).toBe(200);
   });
+
+  describe("?source=original", () => {
+    const original = () =>
+      refreshUrl(
+        new Request("http://x/api/v/abc/refresh-url?source=original", { method: "POST" }),
+        ctx
+      );
+
+    it("signs the composite even when playback.mp4 exists", async () => {
+      vi.mocked(getRecordingRefBySlug).mockResolvedValue(
+        rec({ status: "ready", playbackMp4Key: "abc/playback.mp4" })
+      );
+      expect((await original()).status).toBe(200);
+      expect(presignGet).toHaveBeenCalledWith("abc/composite.mp4");
+    });
+
+    it("404s when there is no composite", async () => {
+      vi.mocked(getRecordingRefBySlug).mockResolvedValue(
+        rec({ status: "ready", playbackMp4Key: "abc/playback.mp4", r2CompositeKey: null })
+      );
+      const res = await original();
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: "no_original" });
+      expect(presignGet).not.toHaveBeenCalled();
+    });
+
+    it("needs the same lock and watchable checks", async () => {
+      vi.mocked(getRecordingRefBySlug).mockResolvedValue(rec({ passwordHash: "hash" }));
+      expect((await original()).status).toBe(403);
+      // Locked viewers learn nothing about whether an original exists.
+      vi.mocked(getRecordingRefBySlug).mockResolvedValue(
+        rec({ passwordHash: "hash", playbackMp4Key: "abc/playback.mp4", r2CompositeKey: null })
+      );
+      expect((await original()).status).toBe(403);
+      vi.mocked(getRecordingRefBySlug).mockResolvedValue(rec({ status: "uploading" }));
+      expect((await original()).status).toBe(409);
+      expect(presignGet).not.toHaveBeenCalled();
+    });
+  });
 });
