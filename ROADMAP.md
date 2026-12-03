@@ -549,6 +549,50 @@ Not verified by hand: drawing alignment on 16:9 and 9:16 videos at two window si
 
 Follow-ups: wipe/overlay compare, drawing on touch.
 
+## Adaptive playback and early viewing (🔨 built 2026-12-03; adaptive part off by default)
+
+Spec: [`2026-12-03-adaptive-playback-design.md`](docs/superpowers/specs/2026-12-03-adaptive-playback-design.md). Migration `0039_hls.sql` (one nullable column).
+
+| Piece | What was built |
+|---|---|
+| Early viewing | Share pages play as soon as the upload is watchable; transcript and summary show their own pending or failed state. Not behind the flag. |
+| Encode | `hls_renditions` job: 540/720/1080 from `playback.mp4`, one at a time, `nice`d, two threads, 90-minute limit. |
+| Serve | Lock-checked playlist routes with presigned media URLs. |
+| Play | Native HLS on Safari and iOS, hls.js elsewhere, MP4 fallback, quality menu with Original. |
+| Scripts | `scripts/measure-playback.mjs`, `scripts/backfill-hls.ts` (dry run by default). |
+
+**Measured 2026-12-03** (headless Chromium, real player, 150 ms, five runs, play pressed as soon as the video is in the page, clips of 60 s; medians):
+
+| Clip (MP4 bitrate) | Mbps | First frame, MP4 / HLS (s) | Stalls in 60 s, MP4 / HLS | Stalled, MP4 / HLS (s) |
+|---|---|---|---|---|
+| Moving 1 (9.4 Mbps) | 1.5 | 2.8 / 5.2 | 5 / 0 | 51 / 0 |
+| | 3 | 1.4 / 3.0 | 7 / 0 | 42 / 0 |
+| | 8 | 0.6 / 1.6 | 5 / 0 | 10 / 0 |
+| Moving 2 (7.5 Mbps) | 1.5 | 1.8 / 5.1 | 7 / 0 | 36 / 0 |
+| | 3 | 0.9 / 3.0 | 5 / 0 | 28 / 0 |
+| | 8 | 0.4 / 1.6 | 4 / 0 | 7 / 0 |
+| Scrolling text, captured headlessly (1.0 Mbps) | 1.5 | 2.0 / 4.4 | 0 / 0 | 0 / 0 |
+| | 3 | 1.0 / 2.6 | 0 / 0 | 0 / 0 |
+| | 8 | 0.5 / 1.5 | 0 / 0 | 0 / 0 |
+| Editor typing, captured headlessly (0.3 Mbps) | 1.5 | 1.4 / 2.6 | 0 / 0 | 0 / 0 |
+| | 3 | 0.7 / 1.7 | 0 / 0 | 0 / 0 |
+| | 8 | 0.4 / 1.2 | 0 / 0 | 0 / 0 |
+
+**Result: FAIL.** No HLS stalls in any run, but HLS never starts as fast as the MP4. The MP4 starts downloading with the page's HTML; HLS waits for the player script, hls.js, two playlists and a whole 4 s segment. Trial tuning did not reach a pass: preloading the hls.js chunk saved 0.2 to 0.3 s; 2 s segments (with it) about 1.7 s on the moving clip at 1.5 Mbps and 0.5 s at 8; 1 s segments helped one clip more and raised screen-recording bitrates. None was kept.
+
+**Frame check: pass.** At 30 and 59.94 fps, frame-centre seeks in Chromium (hls.js) and WebKit (native, MSE removed) showed the same frame as the MP4 at 10 of 10 times in every rendition, when stepping across a segment edge, and after rendition switches.
+
+Open before turning it on (owner):
+
+- [ ] Decide on the startup failure: accept a slower first frame for no stalls, or ask for a faster start.
+- [ ] Run one encode with the production container's ffmpeg (needs 5.1+).
+- [ ] Check VPS load and swap during one encode while loading a share page; page time must stay within 20% of baseline, otherwise encode elsewhere.
+- [ ] Measure two real screen recordings (the two screen clips above are headless captures).
+- [ ] Safari (Mac), real device: start, seek, full screen, password, portrait, AirPlay, frame steps.
+- [ ] iPhone: start, seek, full screen, password, portrait, lock screen and return.
+- [ ] Android: start, seek, full screen, password, portrait, lock screen and return.
+- [ ] Approve each step in turn: push with the flag off; one test recording (`HLS_ONLY_IDS`, `ENABLE_HLS` unset); all new videos; the backfill.
+
 ## Open follow-ups (next milestones to spec)
 
 | Topic | Why | Rough effort |
