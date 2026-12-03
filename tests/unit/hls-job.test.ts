@@ -150,7 +150,8 @@ describe("runHlsRenditionsJob", () => {
     await run();
     const q = new PgDialect().sqlToQuery(s.wheres[0] as SQL);
     expect(q.sql).toMatch(/"id" = \$1.*"r2_composite_key" = \$2.*"deleted_at" is null/);
-    expect(q.params).toEqual([DATA.mediaObjectId, KEY]);
+    expect(q.sql).toMatch(/"playback_mp4_key" = \$3/);
+    expect(q.params).toEqual([DATA.mediaObjectId, KEY, "slug1/edits/playback.mp4"]);
     expect(new PgDialect().sqlToQuery(s.selectWheres[0] as SQL).sql).toMatch(/"deleted_at" is null/);
   });
 
@@ -186,8 +187,8 @@ describe("runHlsRenditionsJob", () => {
     expect(s.events).toEqual([]);
   });
 
-  it("does not presign or encode for a stale, missing or unready row", async () => {
-    for (const rows of [[[row({ r2CompositeKey: "other.mp4" })]], [[]], [[row({ playbackMp4Key: null })]]]) {
+  it("does not presign or encode for a stale, missing or unready row, or a stale playback key", async () => {
+    for (const rows of [[[row({ r2CompositeKey: "other.mp4" })]], [[]], [[row({ playbackMp4Key: null })]], [[row({ playbackMp4Key: "slug1/playback.mp4" })]]]) {
       s.rows = rows;
       await run();
     }

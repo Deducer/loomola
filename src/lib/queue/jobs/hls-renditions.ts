@@ -16,7 +16,7 @@ import { chooseLadder, codecsFor, hlsArgs, playlistBandwidth } from "@/lib/playb
 import { deleteObjectsByPrefix } from "@/lib/r2/delete-objects";
 import { presignGet } from "@/lib/r2/presigned-get";
 import { uploadFile } from "@/lib/r2/upload-bytes";
-import { recordingObjectPrefix } from "@/lib/recordings/artifact-keys";
+import { playbackKeyForComposite, recordingObjectPrefix } from "@/lib/recordings/artifact-keys";
 import { parseFrameRate } from "@/lib/review/frames";
 
 export const HLS_RENDITIONS_JOB = "hls_renditions";
@@ -90,8 +90,8 @@ export async function runHlsRenditionsJob(
     }
 
     for (const rung of chooseLadder(source.width, source.height)) {
-      // playback.mp4 is a fixed key that an append overwrites, so the file just
-      // downloaded is only right if the row still names this composite.
+      // An append nulls playbackMp4Key and only its own transcode sets it again,
+      // so stop as soon as the row names another composite or playback file.
       if (!(await currentPlaybackKey(data))) {
         console.log(`[hls] dropped ${data.mediaObjectId}: ${data.compositeKey} was replaced`);
         return;
@@ -134,6 +134,7 @@ export async function runHlsRenditionsJob(
         and(
           eq(mediaObjects.id, data.mediaObjectId),
           eq(mediaObjects.r2CompositeKey, data.compositeKey),
+          eq(mediaObjects.playbackMp4Key, playbackKeyForComposite(data.compositeKey)),
           isNull(mediaObjects.deletedAt)
         )
       )
@@ -149,7 +150,8 @@ export async function runHlsRenditionsJob(
   }
 }
 
-/** The playback.mp4 key while the row still names this job's composite. */
+/** The playback.mp4 key while the row still names this job's composite and the
+ *  playback file made from it (a leftover key could hold older footage). */
 async function currentPlaybackKey(data: HlsRenditionsJobData): Promise<string | null> {
   const [row] = await db
     .select({
@@ -159,7 +161,10 @@ async function currentPlaybackKey(data: HlsRenditionsJobData): Promise<string | 
     .from(mediaObjects)
     .where(and(eq(mediaObjects.id, data.mediaObjectId), isNull(mediaObjects.deletedAt)))
     .limit(1);
-  return row?.r2CompositeKey === data.compositeKey ? row.playbackMp4Key : null;
+  const playbackKey = playbackKeyForComposite(data.compositeKey);
+  return row?.r2CompositeKey === data.compositeKey && row.playbackMp4Key === playbackKey
+    ? playbackKey
+    : null;
 }
 
 function hlsPrefix(compositeKey: string): string {
