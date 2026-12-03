@@ -5,7 +5,7 @@
  *
  *   node scripts/measure-playback.mjs encode <clip.mp4> <dir>    # make a fixture with the repo's own encoder settings
  *   node scripts/measure-playback.mjs <dir | url> [...more] [--speeds 1.5,3,8] [--latency 150]
- *        [--runs 5] [--seconds 60] [--press early|ready] [--jobs 4] [--json out.json]
+ *        [--runs 5] [--seconds 60] [--press early|ready|<seconds>] [--jobs 4] [--json out.json]
  *
  * A fixture holds playback.mp4, <name>.m3u8 and <name>.mp4 per rendition, and
  * info.json (written by `encode`). A URL is the folder those live in.
@@ -14,10 +14,15 @@
  * before navigation, so page, player and hls.js downloads count.
  *   early  play is pressed the moment the <video> is in the document
  *   ready  play is pressed when Plyr's controls are up
+ *   <seconds>  play is pressed that long after navigation starts, so both have
+ *              preloaded (the load event would differ: an MP4 preload delays it)
  * Startup: press to the first frame presented after it (requestVideoFrameCallback).
  * A video that had already painted its first frame must present a new one.
  * Moving: press until 0.1 s has played. Stalls: after that, for --seconds of
- * wall time, "waiting" events with the playhead frozen for over 100 ms.
+ * wall time, "waiting" events with the playhead frozen for over 100 ms. A wait
+ * between the first frame and first movement isn't counted as a stall (it shows
+ * as the gap between startup and moving). --seconds 0 measures startup only.
+ * The verdict is strict: a gap within one 60 Hz frame is noted but still fails.
  *
  * Limits: CDP throttling adds the delay to each request and caps the page's
  * total rate. It has no packet loss, handshakes, TCP slow start, or other tabs.
@@ -207,16 +212,23 @@ function probe({ press }) {
   let v = null;
   let stallFrom = null;
   let lastTime = 0;
+  // The last frame on screen before the press; only a different one is a start.
+  let painted = null;
+  const frame = (now, meta) => {
+    if (m.press === null || meta.presentationTime < m.press) painted = meta.mediaTime;
+    else if (meta.mediaTime !== painted) return void ((m.frame = meta.presentationTime), (m.painted = painted));
+    v.requestVideoFrameCallback(frame);
+  };
+  const found = () => {
+    v.requestVideoFrameCallback(frame);
+    if (press === "early") return start();
+    const wait = () => ((press === "ready" ? window.__ready : performance.now() >= press * 1000) ? start() : requestAnimationFrame(wait));
+    wait();
+  };
   const start = () => {
     m.press = performance.now();
     v.muted = true;
     const from = v.currentTime;
-    const frame = (now, meta) => {
-      // A frame painted before the press doesn't count as a start.
-      if (m.frame === null && (meta.presentationTime >= m.press || meta.mediaTime > from)) m.frame = meta.presentationTime;
-      if (m.frame === null) v.requestVideoFrameCallback(frame);
-    };
-    v.requestVideoFrameCallback(frame);
     let waiting = -1;
     v.addEventListener("waiting", () => (waiting = performance.now()));
     // A frozen playhead alone can be a busy machine; the browser must say so too.
@@ -241,17 +253,9 @@ function probe({ press }) {
     m.open = () => (waited() && !v.ended && performance.now() - stallFrom > 100 ? Math.round(performance.now() - stallFrom) : 0);
     m.state = () => ({ t: +v.currentTime.toFixed(2), paused: v.paused, src: v.currentSrc.slice(0, 60), h: v.videoHeight });
   };
-  const look = () => {
-    v = document.querySelector("#root video");
-    if (!v) return requestAnimationFrame(look);
-    if (press === "early" || window.__ready) return start();
-    requestAnimationFrame(look);
-  };
-  if (press === "early") {
-    new MutationObserver((_, o) => {
-      if ((v = document.querySelector("#root video"))) (o.disconnect(), start());
-    }).observe(document, { childList: true, subtree: true });
-  } else look();
+  new MutationObserver((_, o) => {
+    if ((v = document.querySelector("#root video"))) (o.disconnect(), found());
+  }).observe(document, { childList: true, subtree: true });
 }
 
 async function measure(browser, origin, { hls, mbps, latency, seconds, press }) {
@@ -272,7 +276,7 @@ async function measure(browser, origin, { hls, mbps, latency, seconds, press }) 
       const m = window.__m;
       const open = m.open();
       const stalls = m.stalls.map((x) => x[1]).concat(open ? [open] : []);
-      return { press: Math.round(m.press), startup: Math.round(m.frame - m.press), moving: Math.round(m.moving - m.press), nav: Math.round(m.frame), stalls: stalls.length, stallMs: stalls.reduce((a, b) => a + b, 0), stallList: m.stalls, rungs: m.rungs, end: m.state(), errors: m.errors };
+      return { press: Math.round(m.press), preloaded: m.painted !== null, startup: Math.round(m.frame - m.press), moving: Math.round(m.moving - m.press), nav: Math.round(m.frame), stalls: stalls.length, stallMs: stalls.reduce((a, b) => a + b, 0), stallList: m.stalls, rungs: m.rungs, end: m.state(), errors: m.errors };
     }).then((r) => ({ ...r, bytes }));
   } finally {
     await context.close();
@@ -292,10 +296,11 @@ async function main() {
   const runs = Number(flag("runs", "5"));
   const seconds = Number(flag("seconds", "60"));
   const latency = Number(flag("latency", "150"));
-  const press = flag("press", "early");
+  const pressArg = flag("press", "early");
+  const press = /^\d+(\.\d+)?$/.test(pressArg) ? Number(pressArg) : pressArg;
   const jobs = Number(flag("jobs", "4"));
   const json = flag("json", null);
-  if (!argv.length || argv.some((a) => a.startsWith("--")) || !["early", "ready"].includes(press)) {
+  if (!argv.length || argv.some((a) => a.startsWith("--")) || (typeof press !== "number" && !["early", "ready"].includes(press))) {
     console.error("usage: node scripts/measure-playback.mjs <fixture dir | url>... (see the file header)");
     process.exit(2);
   }
@@ -334,7 +339,7 @@ async function main() {
   process.stderr.write("\n");
   if (json) fs.writeFileSync(json, JSON.stringify(results, null, 1));
 
-  console.log(`press=${press} latency=${latency}ms runs=${runs} window=${seconds}s (medians; stalls: median, max)`);
+  console.log(`press=${press}${typeof press === "number" ? "s" : ""} latency=${latency}ms runs=${runs} window=${seconds}s (medians; stalls: median, max)`);
   console.log("| clip | Mbps | MP4 startup | HLS startup | MP4 moving | HLS moving | MP4 stalls (stalled s) | HLS stalls (stalled s) | HLS rungs | result |");
   console.log("|---|---|---|---|---|---|---|---|---|---|");
   let pass = true;
@@ -349,13 +354,17 @@ async function main() {
         continue;
       }
       const med = (a, k) => median(a.map((r) => r[k]));
-      const stall = (a) => `${med(a, "stalls")}, ${Math.max(...a.map((r) => r.stalls))} (${(med(a, "stallMs") / 1000).toFixed(1)})`;
+      const stall = (a) => seconds === 0 ? "not measured" : `${med(a, "stalls")}, ${Math.max(...a.map((r) => r.stalls))} (${(med(a, "stallMs") / 1000).toFixed(1)})`;
       const adaptive = h.every((r) => r.end.src.startsWith("blob:"));
       const ok = adaptive && h.every((r) => r.stalls === 0) && med(h, "startup") <= med(m, "startup");
-      pass &&= ok;
-      console.log(`| ${path.basename(at)} | ${mbps} | ${med(m, "startup")} | ${med(h, "startup")} | ${med(m, "moving")} | ${med(h, "moving")} | ${stall(m)} | ${stall(h)} | ${h[0].rungs.map(([t, x]) => `${x}@${t}`).join(" ")} | ${ok ? "pass" : "FAIL"}${adaptive ? "" : " (fell back to MP4)"} |`);
+      pass &&= ok && seconds > 0;
+      const gap = med(h, "startup") - med(m, "startup");
+      const near = gap > 0 && gap <= 17 ? ` (+${gap} ms, within one frame)` : "";
+      const verdict = (ok ? (seconds > 0 ? "pass" : "startup ok") : "FAIL") + near;
+      console.log(`| ${path.basename(at)} | ${mbps} | ${med(m, "startup")} | ${med(h, "startup")} | ${med(m, "moving")} | ${med(h, "moving")} | ${stall(m)} | ${stall(h)} | ${h[0].rungs.map(([t, x]) => `${x}@${t}`).join(" ")} | ${verdict}${adaptive ? "" : " (fell back to MP4)"} |`);
     }
   }
+  if (seconds === 0) console.log("Startup only: stalls were not measured, so this run can't pass the release rule.");
   console.log(pass ? "PASS" : "FAIL: needs no HLS stalls after startup in any run, and median startup no slower than MP4");
   process.exitCode = pass ? 0 : 1;
 }

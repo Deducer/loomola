@@ -375,7 +375,7 @@ Spec: [`docs/superpowers/specs/2026-12-03-adaptive-playback-design.md`](docs/sup
 - **Play.** `src/components/viewer/use-hls.ts` owns the source: native HLS on Safari and iOS, hls.js elsewhere, starting on the lowest rung. Any failure ends at `playback.mp4` at the same time and play state. Compare and edit stay on the MP4. Don't add `requestVideoFrameCallback` to the share player without checking Safari: with one running, WebKit's native HLS left the screen one seek behind (seen 2026-12-03; nothing uses it today).
 - **Early viewing.** The share page, `refresh-url` and the thumbnail gate on `isWatchable` (`src/lib/playback/watchable.ts`), not on `status === "ready"`. This part is not behind the flag.
 - **Scripts.** `scripts/measure-playback.mjs` (local only) compares MP4 and HLS startup and stalls on a throttled link. `scripts/backfill-hls.ts` lists older videos, encodes them with `--execute`, and obeys the flag in its own environment; run it on another machine, after approval.
-- **Measured 2026-12-03:** the stall rule passes (none at 1.5, 3 or 8 Mbps), the startup rule fails (HLS shows its first frame later than the MP4). Don't enable for everyone on these numbers without a decision.
+- **Measured 2026-12-03:** on the local clips the stall rule passes (none at 1.5, 3 or 8 Mbps). The startup rule fails: when play is pressed early (video just in the page, or controls just up) HLS shows its first frame 0.8 to 3.5 s later than the MP4; pressed at 5 s it is about even except on heavy clips at 1.5 Mbps, and at 8 s even within a frame. Don't enable for everyone on these numbers without a decision.
 
 ## Out-of-Stage-1 Scope (deferred, separate spec when picked up)
 
