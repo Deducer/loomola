@@ -3,6 +3,7 @@ import { getRecordingRefBySlug } from "@/db/queries/recordings";
 import { presignGet } from "@/lib/r2/presigned-get";
 import { isUnlockedForStack } from "@/lib/viewer/stack-unlock";
 import { getOptionalAuthUser } from "@/lib/require-auth";
+import { playbackKeyFor } from "@/lib/playback/watchable";
 
 export async function POST(
   request: Request,
@@ -13,8 +14,8 @@ export async function POST(
   if (!rec) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
-  const playbackKey = rec.playbackMp4Key ?? rec.r2CompositeKey;
-  if (rec.status !== "ready" || !playbackKey) {
+  const playbackKey = playbackKeyFor(rec);
+  if (!playbackKey) {
     return NextResponse.json({ error: "not_ready" }, { status: 409 });
   }
   if (rec.passwordHash) {

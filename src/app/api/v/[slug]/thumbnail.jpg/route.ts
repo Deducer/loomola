@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { mediaObjects } from "@/db/schema";
 import { getR2Client, r2BucketName } from "@/lib/r2/client";
+import { isWatchable } from "@/lib/playback/watchable";
 import { and, eq, isNull } from "drizzle-orm";
 
 const FALLBACK_IMAGE_PATH = join(
@@ -24,6 +25,8 @@ export async function GET(
   const [rec] = await db
     .select({
       status: mediaObjects.status,
+      playbackMp4Key: mediaObjects.playbackMp4Key,
+      r2CompositeKey: mediaObjects.r2CompositeKey,
       passwordHash: mediaObjects.passwordHash,
       compositeThumbnailKey: mediaObjects.compositeThumbnailKey,
     })
@@ -40,7 +43,7 @@ export async function GET(
   if (
     !rec ||
     rec.passwordHash ||
-    rec.status !== "ready" ||
+    !isWatchable(rec) ||
     !rec.compositeThumbnailKey
   ) {
     return fallbackResponse();

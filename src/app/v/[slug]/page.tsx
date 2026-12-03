@@ -22,6 +22,7 @@ import {
   ReviewStatusDot,
 } from "@/components/viewer/review-status";
 import { isNoSpeechTranscript } from "@/lib/transcript/no-speech";
+import { playbackKeyFor, transcriptPlaceholderFor } from "@/lib/playback/watchable";
 import type { Word } from "@/lib/viewer/paragraphs";
 import type { Metadata } from "next";
 
@@ -160,11 +161,11 @@ export default async function SharePage({
   let compareWith: CompareSide | null = null;
   if (comparePair) {
     const left = await getRecordingBySlug(stack[comparePair.left - 1].slug);
-    const leftKey = left ? left.playbackMp4Key ?? left.r2CompositeKey : null;
+    const leftKey = left ? playbackKeyFor(left) : null;
     // Versions share one password; if this one somehow doesn't, the
     // unlock that opened this page doesn't cover it.
     const sharesLock = !left?.passwordHash || isOwner || left.passwordHash === rec.passwordHash;
-    if (left && sharesLock && left.status === "ready" && leftKey) {
+    if (left && sharesLock && leftKey) {
       compareWith = {
         slug: left.slug,
         number: comparePair.left,
@@ -187,16 +188,16 @@ export default async function SharePage({
     rec.trimEndSec != null ? parseFloat(String(rec.trimEndSec)) : null;
 
   const displayTitle = rec.title || rec.aiTitle || "Untitled recording";
-  const isReady = rec.status === "ready" && !!rec.r2CompositeKey;
-  const playbackKey = rec.playbackMp4Key ?? rec.r2CompositeKey;
-  const signedVideoUrl = isReady && playbackKey ? await presignGet(playbackKey) : null;
+  // Watchable as soon as the upload is whole, before transcript and AI finish.
+  const playbackKey = playbackKeyFor(rec);
+  const signedVideoUrl = playbackKey ? await presignGet(playbackKey) : null;
   const playerAccent = accent ?? "#8b5cf6";
   const noSpeech = isNoSpeechTranscript(transcript);
-  // Ready pages widen at xl to fit the transcript column beside the player.
+  const transcriptPlaceholder = transcriptPlaceholderFor(rec.status, !!transcript);
+  // Watchable pages widen at xl to fit the transcript column beside the player.
   // The title band shares this container so the title lines up with the
   // player's left edge at every width.
-  const contentWidth =
-    isReady && signedVideoUrl ? "max-w-5xl xl:max-w-[1360px]" : "max-w-5xl";
+  const contentWidth = signedVideoUrl ? "max-w-5xl xl:max-w-[1360px]" : "max-w-5xl";
 
   return (
     <BrandFrame brand={brand}>
@@ -258,7 +259,7 @@ export default async function SharePage({
                 </span>
               </>
             )}
-            {!isReady && (
+            {!signedVideoUrl && (
               <>
                 <span aria-hidden="true" className="text-text-subtle">
                   ·
@@ -277,7 +278,15 @@ export default async function SharePage({
       </section>
 
       <main className={`mx-auto ${contentWidth} px-4 pb-10 pt-6 sm:px-6 sm:pb-14 sm:pt-8`}>
-        {isReady && signedVideoUrl ? (
+        {/* Beside the player, in the same slot for both views, so the
+            player stays mounted when the page refreshes as the pipeline
+            moves on. Renders nothing once the recording is terminal. */}
+        <ShareStatusWatcher
+          slug={slug}
+          status={rec.status}
+          watchable={!!signedVideoUrl}
+        />
+        {signedVideoUrl ? (
           <ViewerShell
             layout="split"
             slug={slug}
@@ -288,6 +297,7 @@ export default async function SharePage({
             actionItems={rec.aiActionItems ?? []}
             words={words}
             fullText={transcript?.fullText ?? ""}
+            transcriptPlaceholder={transcriptPlaceholder}
             isOwner={isOwner}
             comments={commentRows}
             fps={rec.fps != null ? Number(rec.fps) : null}
@@ -309,8 +319,6 @@ export default async function SharePage({
           />
         ) : (
           <div className="rounded-xl border border-dashed border-border bg-bg-subtle/40 p-12 text-center">
-            {/* Makes the "catches up automatically" copy below true. */}
-            <ShareStatusWatcher slug={slug} status={rec.status} />
             <div className="inline-flex items-center gap-2 text-base font-medium text-text">
               {rec.status === "failed" ? (
                 <span

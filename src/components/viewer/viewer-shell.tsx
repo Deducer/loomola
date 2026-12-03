@@ -50,6 +50,9 @@ export type ViewerShellProps = {
   actionItems: Array<{ timestamp_sec: number; text: string }>;
   words: Word[];
   fullText: string;
+  /** Shown where the transcript and summary will appear while neither
+   *  exists yet (video watchable before the pipeline finishes). */
+  transcriptPlaceholder?: string | null;
   isOwner: boolean;
   comments: ReviewComment[];
   trimStartSec: number | null;
@@ -81,6 +84,7 @@ export function ViewerShell({
   actionItems,
   words,
   fullText,
+  transcriptPlaceholder = null,
   isOwner,
   comments: serverComments,
   trimStartSec,
@@ -383,6 +387,7 @@ export function ViewerShell({
           words={words}
           wordsEndpoint={`/api/v/${slug}/transcript-words`}
           fullText={fullText}
+          placeholder={transcriptPlaceholder}
           currentTime={currentTime}
           onSeek={handleSeek}
           showTimestamps
@@ -423,7 +428,7 @@ export function ViewerShell({
         playerBlock
       )}
 
-      <SummaryBlock summary={summary} />
+      <SummaryBlock summary={summary} placeholder={transcriptPlaceholder} />
       <ActionItemsBlock actionItems={actionItems} onSeek={handleSeek} />
       <ChaptersList chapters={chapters} onSeek={handleSeek} />
     </>

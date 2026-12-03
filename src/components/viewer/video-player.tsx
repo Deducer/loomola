@@ -93,7 +93,6 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
 ) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
-  const chaptersKey = JSON.stringify(chapters);
   // Keep the first signed URL. router.refresh() (after every comment) hands
   // down a freshly signed one; letting it reach <video src> reloads the
   // video from 0:00. An expired URL is replaced by refreshUrl() instead,
@@ -264,10 +263,10 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
       plyrRef.current?.destroy();
       plyrRef.current = null;
     };
-    // chaptersKey, not chapters: router.refresh() hands down an equal but
-    // new array after every comment action, which would rebuild Plyr.
+    // Not `chapters`: the AI pass delivers them while the video may already be
+    // playing (early viewing), and rebuilding Plyr stops it and blanks its src.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chaptersKey, onTimeUpdate, onPlayStateChange, onReady, trimStartSec, trimEndSec]);
+  }, [onTimeUpdate, onPlayStateChange, onReady, trimStartSec, trimEndSec]);
 
   // 60 fps polling of <video>.currentTime for the chapter bars. The
   // browser's native `timeupdate` event fires roughly every 250 ms, which

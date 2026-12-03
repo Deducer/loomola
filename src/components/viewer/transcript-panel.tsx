@@ -53,6 +53,7 @@ export function TranscriptPanel({
   words,
   wordsEndpoint,
   fullText,
+  placeholder = null,
   currentTime,
   onSeek,
   people = [],
@@ -73,6 +74,10 @@ export function TranscriptPanel({
    * the public share page. Callers that pass `words` directly are unchanged. */
   wordsEndpoint?: string;
   fullText: string;
+  /** What the empty panel says while the transcript is still to come (or
+   *  failed). While set there is nothing to fetch, so words are not requested
+   *  until it clears. */
+  placeholder?: string | null;
   currentTime: number;
   onSeek: (sec: number) => void;
   people?: TranscriptPerson[];
@@ -163,7 +168,7 @@ export function TranscriptPanel({
 
   // Lazy word fetch: only fires when the panel enters the viewport.
   useEffect(() => {
-    if (!wordsEndpoint || fetchedWords !== null) return;
+    if (!wordsEndpoint || fetchedWords !== null || placeholder) return;
     let cancelled = false;
     const loadWords = async () => {
       try {
@@ -197,7 +202,7 @@ export function TranscriptPanel({
       cancelled = true;
       io.disconnect();
     };
-  }, [wordsEndpoint, fetchedWords]);
+  }, [wordsEndpoint, fetchedWords, placeholder]);
 
   async function assignSpeaker(speakerIdx: number, input: {
     personId?: string | null;
@@ -333,7 +338,7 @@ export function TranscriptPanel({
             fillHeightOnXl && "xl:rounded-none xl:border-0 xl:bg-transparent"
           )}
         >
-          {fullText || "(empty transcript)"}
+          {fullText || placeholder || "(empty transcript)"}
         </p>
       ) : (
       <div

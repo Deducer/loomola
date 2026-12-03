@@ -40,24 +40,30 @@ export function ProcessingStatusWatcher({
 }
 
 /**
- * Same idea for the public share page's not-ready view: polls the slim
- * status route and refreshes once the recording is ready (or failed), making
- * the page's "catches up automatically" copy true.
+ * Same idea for the public share page, mounted beside the player (or the
+ * not-ready placeholder) while the recording is still in the pipeline: polls
+ * the slim status route and refreshes when the status moves on or the video
+ * becomes watchable. The player keeps its first signed URL, so a refresh
+ * brings in new transcript and AI content without reloading the video.
  */
 export function ShareStatusWatcher({
   slug,
   status,
+  watchable,
 }: {
   slug: string;
   status: string;
+  watchable: boolean;
 }) {
   const router = useRouter();
 
   useStatusPoll(NON_TERMINAL.has(status), async () => {
     const res = await fetch(`/api/v/${slug}/status`);
     if (!res.ok) return;
-    const data = (await res.json()) as { status: string };
-    if (data.status !== status) router.refresh();
+    const data = (await res.json()) as { status: string; watchable?: boolean };
+    if (data.status !== status || (data.watchable ?? watchable) !== watchable) {
+      router.refresh();
+    }
   });
 
   return null;
