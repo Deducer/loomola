@@ -12,6 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import { CommentMarkersOverlay } from "./comment-markers";
 import { Seekbar } from "./seekbar";
+import { skipTarget } from "@/lib/playback/skip-target";
 import { effectiveFps, stepFrame } from "@/lib/review/frames";
 import type { CommentThread } from "@/lib/review/comments";
 
@@ -145,6 +146,21 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         keyboard: { focused: false, global: false },
         // Skip buttons jump 6 s, matching Loom's J/L and arrow-key skip.
         seekTime: SKIP_SECONDS,
+        // ...but through skip(), so they respect the drawing lock and the trim
+        // like the keys do. Returning false cancels Plyr's own seek. Reads
+        // skipRef at click time: the effect must not depend on it.
+        listeners: {
+          rewind: () => {
+            plyrRef.current.lastSeekTime = Date.now(); // keeps touch controls up, as Plyr's own does
+            skipRef.current(-1);
+            return false;
+          },
+          fastForward: () => {
+            plyrRef.current.lastSeekTime = Date.now();
+            skipRef.current(1);
+            return false;
+          },
+        },
         toggleInvert: false,
         displayDuration: true,
         // Chrome reports Infinity for <video>.duration on MediaRecorder
@@ -325,6 +341,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   fpsRef.current = effectiveFps(fps);
   const durationRef = useRef(totalDuration);
   durationRef.current = totalDuration;
+  const trimRef = useRef({ start: trimStartSec ?? null, end: trimEndSec ?? null });
+  trimRef.current = { start: trimStartSec ?? null, end: trimEndSec ?? null };
 
   function seekTo(sec: number) {
     const video = videoRef.current;
@@ -362,9 +380,15 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   function skip(dir: 1 | -1) {
     const video = videoRef.current;
     if (!video || lockRef.current) return;
-    const end = durationRef.current || video.duration;
-    const target = video.currentTime + dir * SKIP_SECONDS;
-    seekTo(Math.max(0, isFinite(end) && end > 0 ? Math.min(target, end) : target));
+    seekTo(
+      skipTarget({
+        current: video.currentTime,
+        delta: dir * SKIP_SECONDS,
+        duration: durationRef.current || video.duration,
+        trimStart: trimRef.current.start,
+        trimEnd: trimRef.current.end,
+      })
+    );
   }
 
   const skipRef = useRef(skip);
