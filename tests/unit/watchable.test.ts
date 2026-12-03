@@ -14,9 +14,18 @@ const r = (o = {}) => ({
 });
 
 describe("playbackKeyFor", () => {
-  it("plays an MP4 composite while the transcript is still being made", () => {
-    expect(playbackKeyFor(r())).toBe("a/composite.mp4");
-    expect(playbackKeyFor(r({ status: "processing" }))).toBe("a/composite.mp4");
+  it("makes an uploaded MP4 wait for playback.mp4: it may be ProRes or HEVC", () => {
+    expect(playbackKeyFor(r())).toBeNull();
+    expect(playbackKeyFor(r({ status: "processing" }))).toBeNull();
+  });
+
+  it("plays a composite we encoded ourselves (appended clip) straight away", () => {
+    const own = "a/edits/composite-1764720000000.mp4";
+    for (const status of ["transcribing", "processing", "failed"]) {
+      expect(playbackKeyFor(r({ status, r2CompositeKey: own }))).toBe(own);
+    }
+    expect(playbackKeyFor(r({ status: "uploading", r2CompositeKey: own }))).toBeNull();
+    expect(playbackKeyFor(r({ r2CompositeKey: "a/edits/composite.mp4" }))).toBeNull();
   });
 
   it("plays an MP4 composite even if the pipeline failed", () => {
@@ -65,7 +74,7 @@ describe("playbackKeyFor", () => {
   });
 
   it("treats the extension case-insensitively", () => {
-    expect(playbackKeyFor(r({ r2CompositeKey: "a/composite.MP4" }))).toBe(
+    expect(playbackKeyFor(r({ status: "failed", r2CompositeKey: "a/composite.MP4" }))).toBe(
       "a/composite.MP4"
     );
   });
@@ -73,17 +82,18 @@ describe("playbackKeyFor", () => {
 
 describe("isWatchable", () => {
   it("is true exactly when there is a key to play", () => {
-    expect(isWatchable(r())).toBe(true);
+    expect(isWatchable(r())).toBe(false);
+    expect(isWatchable(r({ playbackMp4Key: "a/playback.mp4" }))).toBe(true);
     expect(isWatchable(r({ status: "failed" }))).toBe(true);
     expect(isWatchable(r({ r2CompositeKey: "a/composite.webm" }))).toBe(false);
     expect(isWatchable(r({ status: "uploading" }))).toBe(false);
     expect(isWatchable(r({ status: "failed", r2CompositeKey: null }))).toBe(false);
   });
 
-  it("flips when playback.mp4 lands for a WebM upload", () => {
-    const webm = { status: "transcribing", playbackMp4Key: null, r2CompositeKey: "a/composite.webm" };
-    expect(isWatchable(webm)).toBe(false);
-    expect(isWatchable({ ...webm, playbackMp4Key: "a/playback.mp4" })).toBe(true);
+  it.each(["a/composite.webm", "a/composite.mp4"])("flips when playback.mp4 lands for %s", (key) => {
+    const upload = { status: "transcribing", playbackMp4Key: null, r2CompositeKey: key };
+    expect(isWatchable(upload)).toBe(false);
+    expect(isWatchable({ ...upload, playbackMp4Key: "a/playback.mp4" })).toBe(true);
   });
 });
 

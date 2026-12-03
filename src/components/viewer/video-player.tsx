@@ -14,6 +14,7 @@ import { CommentMarkersOverlay } from "./comment-markers";
 import { Seekbar } from "./seekbar";
 import { useHls, type HlsSource } from "./use-hls";
 import { AUTO, ORIGINAL, qualityOptions } from "@/lib/playback/quality";
+import { RefreshBudget } from "@/lib/playback/refresh-budget";
 import { skipTarget } from "@/lib/playback/skip-target";
 import { effectiveFps, stepFrame } from "@/lib/review/frames";
 import type { CommentThread } from "@/lib/review/comments";
@@ -115,6 +116,10 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   const plyrRef = useRef<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshBudget] = useState(() => new RefreshBudget());
+  // Where to pick up once a refreshed URL loads. Kept across failed refreshes:
+  // the element itself is back at 0:00 and paused by then.
+  const resumeRef = useRef<{ time: number; playing: boolean; apply: () => void } | null>(null);
   const [playerRoot, setPlayerRoot] = useState<HTMLElement | null>(null);
   const [videoWrapper, setVideoWrapper] = useState<HTMLElement | null>(null);
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
@@ -558,16 +563,22 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         setError(null);
         return;
       }
-      const savedTime = video.currentTime;
-      const wasPlaying = !video.paused;
+      const prior = resumeRef.current;
+      if (prior) video.removeEventListener("loadedmetadata", prior.apply);
+      const resume = {
+        time: prior?.time ?? video.currentTime,
+        playing: prior?.playing ?? !video.paused,
+        apply: () => {
+          video.currentTime = resume.time;
+          if (resume.playing) void video.play();
+          video.removeEventListener("loadedmetadata", resume.apply);
+          resumeRef.current = null;
+        },
+      };
+      resumeRef.current = resume;
       video.src = url;
       video.load();
-      const onLoaded = () => {
-        video.currentTime = savedTime;
-        if (wasPlaying) void video.play();
-        video.removeEventListener("loadedmetadata", onLoaded);
-      };
-      video.addEventListener("loadedmetadata", onLoaded);
+      video.addEventListener("loadedmetadata", resume.apply);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "refresh_failed");
@@ -578,6 +589,14 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
 
   function handleError() {
     if (sourceRef.current?.onElementError()) return;
+    if (refreshing) return;
+    if (refreshBudget.take(videoRef.current?.currentTime ?? 0)) void refreshUrl();
+    else setError("the video could not be played");
+  }
+
+  function retry() {
+    refreshBudget.reset();
+    refreshBudget.take(videoRef.current?.currentTime ?? 0);
     void refreshUrl();
   }
 
@@ -601,6 +620,10 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         playsInline
         preload="metadata"
         onError={handleError}
+        onSeeking={(e) => refreshBudget.seeked(e.currentTarget.currentTime)}
+        onTimeUpdate={({ currentTarget: v }) =>
+          refreshBudget.played(v.currentTime, !v.paused && !v.seeking)
+        }
         className="aspect-video w-full bg-black object-contain"
       />
       {hls && (
@@ -639,7 +662,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         <div className="mt-2 flex items-center gap-3 rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm">
           <span className="opacity-80">Playback interrupted ({error}).</span>
           <button
-            onClick={() => void refreshUrl()}
+            onClick={retry}
             className="rounded bg-red-500/80 px-2 py-1 text-xs text-white"
           >
             Retry

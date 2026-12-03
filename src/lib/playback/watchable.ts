@@ -1,4 +1,4 @@
-import { videoExtensionForKey } from "@/lib/recordings/artifact-keys";
+import { isOwnEncode, videoExtensionForKey } from "@/lib/recordings/artifact-keys";
 
 type PlaybackSource = {
   status: string;
@@ -10,15 +10,24 @@ type PlaybackSource = {
  * The object a visitor's player should load, or null when there is nothing
  * safe to play yet. r2CompositeKey is only written once the multipart upload
  * has completed, so a key plus a status past "uploading" means the file is
- * whole. A WebM composite waits for playback.mp4 (not every browser plays it);
- * a ready recording keeps playing whatever it played before.
+ * whole, but not that browsers can play it: CLI, MCP and web uploads store
+ * .mov and .m4v (ProRes, HEVC) as composite.mp4, and nothing on the row tells
+ * those from a recorder's H.264. So until `ready` a composite plays only if
+ * our own ffmpeg wrote it; everything else waits for playback.mp4. A failed
+ * recording may never get one, so it falls back to any MP4 composite. A ready
+ * recording keeps playing whatever it played before.
  */
 export function playbackKeyFor(rec: PlaybackSource): string | null {
   if (rec.status === "uploading") return null;
   if (rec.status === "ready") return rec.playbackMp4Key ?? rec.r2CompositeKey;
   if (rec.playbackMp4Key) return rec.playbackMp4Key;
   const composite = rec.r2CompositeKey;
-  return composite && videoExtensionForKey(composite) === "mp4" ? composite : null;
+  if (!composite) return null;
+  const playable =
+    rec.status === "failed"
+      ? videoExtensionForKey(composite) === "mp4"
+      : isOwnEncode(composite);
+  return playable ? composite : null;
 }
 
 export function isWatchable(rec: PlaybackSource): boolean {
