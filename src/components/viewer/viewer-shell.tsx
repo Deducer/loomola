@@ -50,9 +50,11 @@ export type ViewerShellProps = {
   actionItems: Array<{ timestamp_sec: number; text: string }>;
   words: Word[];
   fullText: string;
-  /** Shown where the transcript and summary will appear while neither
-   *  exists yet (video watchable before the pipeline finishes). */
+  /** Shown in the transcript area while the transcript is still to come or
+   *  failed (video watchable before the pipeline finishes). */
   transcriptPlaceholder?: string | null;
+  /** Same for the summary area, which follows the AI summary, not the transcript. */
+  summaryPlaceholder?: string | null;
   isOwner: boolean;
   comments: ReviewComment[];
   trimStartSec: number | null;
@@ -85,6 +87,7 @@ export function ViewerShell({
   words,
   fullText,
   transcriptPlaceholder = null,
+  summaryPlaceholder = null,
   isOwner,
   comments: serverComments,
   trimStartSec,
@@ -428,7 +431,7 @@ export function ViewerShell({
         playerBlock
       )}
 
-      <SummaryBlock summary={summary} placeholder={transcriptPlaceholder} />
+      <SummaryBlock summary={summary} placeholder={summaryPlaceholder} />
       <ActionItemsBlock actionItems={actionItems} onSeek={handleSeek} />
       <ChaptersList chapters={chapters} onSeek={handleSeek} />
     </>

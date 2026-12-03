@@ -23,7 +23,11 @@ import { listStack, listStackCandidates } from "@/db/queries/versions";
 import { ViewerShell } from "@/components/viewer/viewer-shell";
 import { ProcessingStatusWatcher } from "@/components/processing-status-watcher";
 import { extensionForKey } from "@/lib/recordings/artifact-keys";
-import { playbackKeyFor, transcriptPlaceholderFor } from "@/lib/playback/watchable";
+import {
+  playbackKeyFor,
+  summaryPlaceholderFor,
+  transcriptPlaceholderFor,
+} from "@/lib/playback/watchable";
 import type { Metadata } from "next";
 import type { Word } from "@/lib/viewer/paragraphs";
 
@@ -218,6 +222,10 @@ export default async function EditRecordingPage({
                   transcriptPlaceholder={transcriptPlaceholderFor(
                     rec.status,
                     !!transcript
+                  )}
+                  summaryPlaceholder={summaryPlaceholderFor(
+                    rec.status,
+                    !!rec.aiSummary
                   )}
                   isOwner={true}
                   comments={commentRows}

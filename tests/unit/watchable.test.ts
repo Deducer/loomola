@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isWatchable,
   playbackKeyFor,
+  summaryPlaceholderFor,
   transcriptPlaceholderFor,
 } from "@/lib/playback/watchable";
 
@@ -102,5 +103,33 @@ describe("transcriptPlaceholderFor", () => {
     expect(transcriptPlaceholderFor("failed", true)).toBeNull();
     expect(transcriptPlaceholderFor("ready", false)).toBeNull();
     expect(transcriptPlaceholderFor("ready", true)).toBeNull();
+  });
+});
+
+describe("summaryPlaceholderFor", () => {
+  it("says the summary is coming while the pipeline runs", () => {
+    expect(summaryPlaceholderFor("transcribing", false)).toBe("Summary in progress");
+    expect(summaryPlaceholderFor("processing", false)).toBe("Summary in progress");
+  });
+
+  it("keeps saying so through the AI phase, once the transcript exists", () => {
+    // persist.ts writes the transcript, then moves to "processing".
+    expect(transcriptPlaceholderFor("processing", true)).toBeNull();
+    expect(summaryPlaceholderFor("processing", false)).toBe("Summary in progress");
+  });
+
+  it("says it is unavailable when the pipeline failed after the transcript", () => {
+    expect(transcriptPlaceholderFor("failed", true)).toBeNull();
+    expect(summaryPlaceholderFor("failed", false)).toBe("Summary unavailable");
+  });
+
+  it("stays out of the way once there is a summary", () => {
+    expect(summaryPlaceholderFor("processing", true)).toBeNull();
+    expect(summaryPlaceholderFor("failed", true)).toBeNull();
+    expect(summaryPlaceholderFor("ready", true)).toBeNull();
+  });
+
+  it("shows nothing for a ready recording that has no summary", () => {
+    expect(summaryPlaceholderFor("ready", false)).toBeNull();
   });
 });

@@ -22,7 +22,11 @@ import {
   ReviewStatusDot,
 } from "@/components/viewer/review-status";
 import { isNoSpeechTranscript } from "@/lib/transcript/no-speech";
-import { playbackKeyFor, transcriptPlaceholderFor } from "@/lib/playback/watchable";
+import {
+  playbackKeyFor,
+  summaryPlaceholderFor,
+  transcriptPlaceholderFor,
+} from "@/lib/playback/watchable";
 import type { Word } from "@/lib/viewer/paragraphs";
 import type { Metadata } from "next";
 
@@ -194,6 +198,7 @@ export default async function SharePage({
   const playerAccent = accent ?? "#8b5cf6";
   const noSpeech = isNoSpeechTranscript(transcript);
   const transcriptPlaceholder = transcriptPlaceholderFor(rec.status, !!transcript);
+  const summaryPlaceholder = summaryPlaceholderFor(rec.status, !!rec.aiSummary);
   // Watchable pages widen at xl to fit the transcript column beside the player.
   // The title band shares this container so the title lines up with the
   // player's left edge at every width.
@@ -298,6 +303,7 @@ export default async function SharePage({
             words={words}
             fullText={transcript?.fullText ?? ""}
             transcriptPlaceholder={transcriptPlaceholder}
+            summaryPlaceholder={summaryPlaceholder}
             isOwner={isOwner}
             comments={commentRows}
             fps={rec.fps != null ? Number(rec.fps) : null}

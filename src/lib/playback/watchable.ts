@@ -37,3 +37,16 @@ export function transcriptPlaceholderFor(
   if (hasTranscript || status === "ready") return null;
   return status === "failed" ? "Transcript unavailable" : "Transcript in progress";
 }
+
+/**
+ * What the summary area says on a watchable page before the AI summary
+ * exists. It follows the summary itself, not the transcript: the transcript
+ * lands first and the AI jobs still run (or fail) after it.
+ */
+export function summaryPlaceholderFor(
+  status: string,
+  hasSummary: boolean
+): "Summary in progress" | "Summary unavailable" | null {
+  if (hasSummary || status === "ready") return null;
+  return status === "failed" ? "Summary unavailable" : "Summary in progress";
+}
