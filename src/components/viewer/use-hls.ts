@@ -2,15 +2,12 @@
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type Hls from "hls.js";
-import type { HlsConfig, LoadPolicy } from "hls.js";
+import type { Fragment, HlsConfig, LoadPolicy } from "hls.js";
 import { AUTO, ORIGINAL } from "@/lib/playback/quality";
+import { preferNativeHls, StartWatch } from "@/lib/playback/engine";
 import { recoveryStep, type FailureKind } from "@/lib/playback/recovery";
 
-/** No metadata this long after a source is attached: play the MP4 instead. */
-const METADATA_TIMEOUT_MS = 15_000;
 const REFRESH_TIMEOUT_MS = 5_000;
-/** Native HLS: this long with nothing playing and nothing arriving = failed. */
-const NATIVE_STALL_MS = 15_000;
 /** One decode failure can arrive as several errors at once. */
 const SAME_FAILURE_MS = 300;
 /** hls.js NetworkErrorAction.RetryRequest (a const enum, types only). */
@@ -40,7 +37,7 @@ type Options = {
 
 /**
  * Owns the <video>'s source when a recording has adaptive renditions:
- * hls.js, else native HLS, else playback.mp4, plus the Original file on demand.
+ * native HLS on Safari and iOS, else hls.js, else playback.mp4, plus the Original file on demand.
  * Every switch keeps the time, speed and play state, and every failure ends at
  * playback.mp4: at most one such fallback per session, never back again.
  */
@@ -58,8 +55,11 @@ export class AdaptiveSource {
   private onMetadata: (() => void) | null = null;
   /** A seek asked for before any source was attached. */
   private wanted: number | null = null;
-  private watchdog: ReturnType<typeof setTimeout> | undefined;
-  private stallTimer: ReturnType<typeof setInterval> | undefined;
+  private watchTimer: ReturnType<typeof setInterval> | undefined;
+  /** Counts everything hls.js has received from its current source. */
+  private hlsProgress: () => string = () => "";
+  private nativeProgress = 0;
+  private remotePlaybackWasDisabled = false;
   private lastFatalAt: number | null = null;
   private recovered = true;
   private progressFrom = 0;
@@ -75,6 +75,9 @@ export class AdaptiveSource {
     const { el } = this;
     el.dataset.hlsStarted = "1"; // stops the page's no-script-loaded fallback
     el.addEventListener("timeupdate", this.onProgress);
+    el.addEventListener("progress", this.onNativeProgress);
+    el.addEventListener("play", this.onPlayState);
+    el.addEventListener("pause", this.onPlayState);
     if (el.dataset.fallbackUsed) {
       // That fallback already ran (our code took too long): leave it playing.
       this.fellBack = true;
@@ -88,9 +91,12 @@ export class AdaptiveSource {
     this.dead = true;
     this.gen++;
     this.originalGen++;
-    clearTimeout(this.watchdog);
+    this.stopWatch();
     this.dropResume();
     this.el.removeEventListener("timeupdate", this.onProgress);
+    this.el.removeEventListener("progress", this.onNativeProgress);
+    this.el.removeEventListener("play", this.onPlayState);
+    this.el.removeEventListener("pause", this.onPlayState);
     this.teardown();
     this.el.removeAttribute("src");
     delete this.el.dataset.hlsStarted;
@@ -105,8 +111,28 @@ export class AdaptiveSource {
     return this.resume !== null && this.resume.time > 0;
   }
 
-  restoringTime() {
-    return this.resume?.time ?? null;
+  /** Where the viewer is, also between two sources (the element says 0). */
+  position() {
+    return this.resume?.time ?? this.wanted ?? this.el.currentTime;
+  }
+
+  /** Between two sources, or before the first. */
+  isSwitching() {
+    return this.resume !== null || this.mode === "pending";
+  }
+
+  isPaused() {
+    return this.resume ? !this.resume.playing : this.el.paused;
+  }
+
+  pause() {
+    if (this.resume) this.resume.playing = false;
+    this.el.pause();
+  }
+
+  play() {
+    if (this.resume) this.resume.playing = true;
+    void this.el.play().catch(() => {});
   }
 
   /**
@@ -168,7 +194,12 @@ export class AdaptiveSource {
 
   private async startHls() {
     const gen = ++this.gen;
-    this.armWatchdog();
+    this.watch();
+    // A fresh query per reload, so no cache can hand back old signed URLs.
+    const url = this.reloads ? `${this.o.hls.url}?r=${this.reloads}` : this.o.hls.url;
+    const nativeHls = this.el.canPlayType("application/vnd.apple.mpegurl");
+    // Safari and iOS: hls.js isn't even fetched.
+    if (preferNativeHls({ vendor: navigator.vendor, nativeHls })) return this.attachNative(url);
     let HlsCtor: HlsClass | null;
     try {
       HlsCtor = (await import("hls.js/light")).default;
@@ -177,33 +208,46 @@ export class AdaptiveSource {
     }
     if (gen !== this.gen) return;
     if (!HlsCtor) return this.toMp4();
-    // A fresh query per reload, so no cache can hand back old signed URLs.
-    const url = this.reloads ? `${this.o.hls.url}?r=${this.reloads}` : this.o.hls.url;
-    if (HlsCtor.isSupported()) return this.attachHlsJs(HlsCtor, url);
-    if (this.el.canPlayType("application/vnd.apple.mpegurl")) {
-      this.setUrl(url, "native");
-      this.armWatchdog();
-      this.watchNativeStall();
-      return;
-    }
-    this.toMp4();
+    if (HlsCtor.isSupported()) this.attachHlsJs(HlsCtor, url);
+    else if (nativeHls) this.attachNative(url);
+    else this.toMp4();
+  }
+
+  private attachNative(url: string) {
+    this.setUrl(url, "native");
+    this.watch();
   }
 
   private attachHlsJs(HlsCtor: HlsClass, url: string) {
     const { el } = this;
     const resume = this.prepare();
+    this.remotePlaybackWasDisabled = el.disableRemotePlayback;
     const hls = new HlsCtor({
       ...this.config(HlsCtor),
       startPosition: resume.time || this.o.startAt || -1,
     });
     this.hls = hls;
     this.setMode("hlsjs");
-    this.armWatchdog();
+    this.watch();
     const { Events, ErrorTypes, ErrorDetails } = HlsCtor;
 
     hls.on(Events.MANIFEST_PARSED, () => {
       const level = this.levelIndex();
-      if (level >= 0) hls.loadLevel = level;
+      if (level < 0) return;
+      hls.startLevel = level;
+      hls.loadLevel = level;
+    });
+    // Progress for the watch: finished loads, plus the bytes so far of the
+    // segment being loaded (one segment can take longer than the watch allows).
+    let loads = 0;
+    let loading: Fragment | null = null;
+    this.hlsProgress = () => `${loads}/${loading?.stats.loaded ?? 0}`;
+    const loaded = () => void loads++;
+    hls.on(Events.MANIFEST_LOADED, loaded);
+    hls.on(Events.LEVEL_LOADED, loaded);
+    hls.on(Events.FRAG_LOADED, loaded);
+    hls.on(Events.FRAG_LOADING, (_e, data) => {
+      loading = data.frag;
     });
     hls.on(Events.FRAG_BUFFERED, () => {
       this.recovered = true;
@@ -234,6 +278,7 @@ export class AdaptiveSource {
     });
     hls.loadSource(url);
     hls.attachMedia(el);
+    this.keepPlaying(resume);
   }
 
   private config(HlsCtor: HlsClass): Partial<HlsConfig> {
@@ -256,6 +301,9 @@ export class AdaptiveSource {
     };
     const d = HlsCtor.DefaultConfig;
     return {
+      // Lowest first: a slow link shows a picture soonest, a fast one moves up
+      // on the next segment.
+      startLevel: 0,
       // Full screen must be able to reach 1080p.
       capLevelToPlayerSize: false,
       // The default buffers up to 60 MB (10 min at 540p), even before play.
@@ -310,6 +358,10 @@ export class AdaptiveSource {
     if (this.mode === "original") {
       this.lastFatalAt = null;
       this.recovered = true;
+      // Off now, not when the next source is ready: it may be sound only.
+      this.prepare();
+      this.el.removeAttribute("src");
+      this.el.load();
       this.playBase();
     } else if (this.mode === "hlsjs") {
       this.applyLevel();
@@ -319,7 +371,7 @@ export class AdaptiveSource {
   private toMp4() {
     this.fellBack = true;
     if (this.choice !== ORIGINAL) this.choice = AUTO;
-    clearTimeout(this.watchdog);
+    this.stopWatch();
     const gen = ++this.gen;
     // The page's URL may have expired; a fresh one is better, but never wait
     // on it for long and never end up with nothing.
@@ -348,11 +400,12 @@ export class AdaptiveSource {
 
   private setUrl(url: string, mode: SourceMode) {
     this.gen++;
-    clearTimeout(this.watchdog);
-    this.prepare();
+    this.stopWatch();
+    const resume = this.prepare();
     this.setMode(mode);
     this.el.src = url;
     this.el.load();
+    this.keepPlaying(resume);
   }
 
   // ---- switching --------------------------------------------------------
@@ -361,9 +414,9 @@ export class AdaptiveSource {
   private prepare(): Resume {
     const { el } = this;
     const resume: Resume = {
-      time: this.resume?.time ?? this.wanted ?? el.currentTime,
+      time: this.position(),
       rate: this.resume?.rate ?? el.playbackRate,
-      playing: !el.paused || !!this.resume?.playing,
+      playing: !this.isPaused(),
     };
     this.wanted = null;
     this.teardown();
@@ -377,8 +430,10 @@ export class AdaptiveSource {
     this.resume = resume;
     this.progressFrom = resume.time;
     this.onMetadata = () => {
+      // Sound but no picture: the browser can't decode this file's video and
+      // reports no error. Keep the resume point for what replaces it.
+      if (this.mode === "original" && el.videoWidth === 0) return this.leaveOriginal(true);
       this.dropResume();
-      clearTimeout(this.watchdog);
       if (resume.time > 0) el.currentTime = resume.time;
       // Not if it was set since (Plyr applies the viewer's remembered speed).
       if (el.playbackRate === el.defaultPlaybackRate) el.playbackRate = resume.rate;
@@ -387,6 +442,26 @@ export class AdaptiveSource {
     el.addEventListener("loadedmetadata", this.onMetadata);
   }
 
+  /**
+   * Loading a source pauses the element. Ask again at once rather than on
+   * metadata, so it doesn't read as paused meanwhile; a pause by the viewer
+   * then shows up as an event (onPlayState).
+   */
+  private keepPlaying(resume: Resume) {
+    if (resume.playing) void this.el.play().catch(() => {});
+  }
+
+  /**
+   * Viewer's play or pause during a switch. A source that fails also fires
+   * pause in Chrome; that, or one overtaken by a new load, is nobody's choice.
+   */
+  private readonly onPlayState = (e: Event) => {
+    const { resume, el } = this;
+    if (!resume) return;
+    if (e.type === "play") resume.playing = true;
+    else if (el.paused && !el.error) resume.playing = false;
+  };
+
   private dropResume() {
     if (this.onMetadata) this.el.removeEventListener("loadedmetadata", this.onMetadata);
     this.onMetadata = null;
@@ -394,10 +469,14 @@ export class AdaptiveSource {
   }
 
   private teardown() {
-    clearInterval(this.stallTimer);
+    this.stopWatch();
     const hls = this.hls;
+    if (!hls) return;
     this.hls = null;
-    hls?.destroy();
+    this.hlsProgress = () => "";
+    hls.destroy();
+    // hls.js turns AirPlay off for ManagedMediaSource and leaves it off.
+    this.el.disableRemotePlayback = this.remotePlaybackWasDisabled;
   }
 
   // ---- failures ---------------------------------------------------------
@@ -422,13 +501,15 @@ export class AdaptiveSource {
     if (step === "mp4") return this.toMp4();
     if (step === "recover-media" && this.hls) {
       const { el } = this;
-      this.resumeOnMetadata({
-        time: this.resume?.time ?? el.currentTime,
-        rate: el.playbackRate,
-        playing: !el.paused || !!this.resume?.playing,
-      });
-      this.armWatchdog();
+      const resume: Resume = {
+        time: this.position(),
+        rate: this.resume?.rate ?? el.playbackRate,
+        playing: !this.isPaused(),
+      };
+      this.resumeOnMetadata(resume);
+      this.watch();
       this.hls.recoverMediaError();
+      this.keepPlaying(resume);
       return;
     }
     this.reloads++;
@@ -441,37 +522,66 @@ export class AdaptiveSource {
     if (this.el.currentTime > this.progressFrom + 1) this.recovered = true;
   };
 
-  /** Fires at most once a session: the MP4 it switches to has no watchdog. */
-  private armWatchdog() {
-    clearTimeout(this.watchdog);
-    if (this.fellBack) return;
-    this.watchdog = setTimeout(() => this.toMp4(), METADATA_TIMEOUT_MS);
-  }
+  private readonly onNativeProgress = () => {
+    this.nativeProgress++;
+  };
 
   /**
-   * Safari reports no error when a segment is refused (an expired URL): it just
-   * waits. Data still arriving, however slowly, is a slow network and left alone.
+   * Gives up on a source that has gone dead: no metadata and nothing arriving
+   * ends in the MP4 (once a session: the MP4 has no watch). On native HLS it
+   * keeps watching, because Safari reports no error when a segment is refused
+   * (an expired URL): it just waits. A slow link keeps delivering, so is left
+   * alone.
    */
-  private watchNativeStall() {
+  private watch() {
+    this.stopWatch();
+    if (this.fellBack) return;
     const { el } = this;
-    let seen = "";
-    let since = performance.now();
-    this.stallTimer = setInterval(() => {
+    let watch = new StartWatch(performance.now());
+    let starting = true;
+    let lastTime = -1;
+    this.watchTimer = setInterval(() => {
       const now = performance.now();
-      const waiting = (!el.paused && !el.ended) || el.seeking;
-      const ranges = Array.from(
+      const native = this.mode === "native";
+      if (starting && this.resume === null && this.mode !== "pending") {
+        if (!native) return this.stopWatch();
+        starting = false;
+        watch = new StartWatch(now);
+      }
+      const requested = !this.isPaused() || el.seeking || !el.paused;
+      // hls.js loads by itself; a native preload may be held back until play.
+      const counts =
+        !document.hidden &&
+        navigator.onLine !== false &&
+        !el.ended &&
+        (requested || (starting && !native));
+      const buffered = Array.from(
         { length: el.buffered.length },
         (_, i) => `${el.buffered.start(i)}-${el.buffered.end(i)}`
       );
-      const next = `${el.currentTime}|${ranges}`;
-      if (next !== seen || !waiting || this.resume || document.hidden || !navigator.onLine) {
-        seen = next;
-        since = now;
-      } else if (now - since >= NATIVE_STALL_MS) {
-        since = now;
-        this.fatal("network");
+      const seen = [
+        el.currentTime,
+        el.readyState,
+        buffered,
+        this.hlsProgress(),
+        starting ? this.nativeProgress : 0,
+      ].join("|");
+      if (!watch.tick(now, seen, counts)) {
+        // Playing on (the time moves; readyState alone can lie): start over, so
+        // the ceiling only ever covers one wait.
+        if (!starting && el.currentTime !== lastTime) watch = new StartWatch(now);
+        lastTime = el.currentTime;
+        return;
       }
+      if (starting) return this.toMp4();
+      watch = new StartWatch(now);
+      this.fatal("network");
     }, 1000);
+  }
+
+  private stopWatch() {
+    clearInterval(this.watchTimer);
+    this.watchTimer = undefined;
   }
 
   private setMode(mode: SourceMode) {

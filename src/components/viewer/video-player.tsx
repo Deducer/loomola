@@ -408,9 +408,10 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
       video.currentTime = sec;
       if (plyrRef.current) plyrRef.current.currentTime = sec;
     };
-    if (video.readyState >= 1) {
+    const source = sourceRef.current;
+    if (video.readyState >= 1 && !source?.isSwitching()) {
       apply();
-    } else if (!sourceRef.current?.noteSeek(sec)) {
+    } else if (!source?.noteSeek(sec)) {
       const onMeta = () => {
         apply();
         video.removeEventListener("loadedmetadata", onMeta);
@@ -420,11 +421,23 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
     }
   }
 
+  // Between two adaptive sources the element reads 0:00 and paused; these
+  // answer for the viewer instead.
+  const position = (video: HTMLVideoElement) => sourceRef.current?.position() ?? video.currentTime;
+  const isPaused = (video: HTMLVideoElement) => sourceRef.current?.isPaused() ?? video.paused;
+  function setPlaying(video: HTMLVideoElement, playing: boolean) {
+    const target = sourceRef.current ?? video;
+    if (playing) void Promise.resolve(target.play()).catch(() => {});
+    else target.pause();
+  }
+  const playStateRef = useRef({ isPaused, setPlaying });
+  playStateRef.current = { isPaused, setPlaying };
+
   function step(dir: 1 | -1) {
     const video = videoRef.current;
     if (!video || lockRef.current) return;
-    if (!video.paused) video.pause();
-    seekTo(stepFrame(video.currentTime, fpsRef.current, dir, durationRef.current || undefined));
+    if (!isPaused(video)) setPlaying(video, false);
+    seekTo(stepFrame(position(video), fpsRef.current, dir, durationRef.current || undefined));
   }
 
   const stepRef = useRef(step);
@@ -435,7 +448,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
     if (!video || lockRef.current) return;
     seekTo(
       skipTarget({
-        current: video.currentTime,
+        current: position(video),
         delta: dir * SKIP_SECONDS,
         duration: durationRef.current || video.duration,
         trimStart: trimRef.current.start,
@@ -450,13 +463,15 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   useImperativeHandle(ref, () => ({
     seek: seekTo,
     getCurrentTime: () =>
-      (sourceRef.current?.isRestoring() ? sourceRef.current.restoringTime() : null) ??
+      (sourceRef.current?.isRestoring() ? sourceRef.current.position() : null) ??
       plyrRef.current?.currentTime ?? videoRef.current?.currentTime ?? 0,
     play: () => {
-      void videoRef.current?.play().catch(() => {});
+      if (videoRef.current) setPlaying(videoRef.current, true);
     },
-    pause: () => videoRef.current?.pause(),
-    isPaused: () => videoRef.current?.paused ?? true,
+    pause: () => {
+      if (videoRef.current) setPlaying(videoRef.current, false);
+    },
+    isPaused: () => (videoRef.current ? isPaused(videoRef.current) : true),
     stepFrame: (dir) => stepRef.current(dir),
     getVideoElement: () => videoRef.current,
   }));
@@ -481,8 +496,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
       if (!video) return;
       if (e.key === " ") {
         e.preventDefault();
-        if (video.paused) void video.play().catch(() => {});
-        else video.pause();
+        const player = playStateRef.current;
+        player.setPlaying(video, player.isPaused(video));
         return;
       }
       if (e.key === "," || e.key === ".") {
@@ -498,7 +513,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         e.preventDefault();
         const dir = e.key === "ArrowRight" ? 1 : -1;
-        if (video.paused) stepRef.current(dir);
+        if (playStateRef.current.isPaused(video)) stepRef.current(dir);
         else skipRef.current(dir);
       }
     };
@@ -604,7 +619,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         onSeek={(sec) => {
           const video = videoRef.current;
           if (!video) return;
-          if (sourceRef.current && video.readyState < 1 && sourceRef.current.noteSeek(sec)) return;
+          if (sourceRef.current?.isSwitching() && sourceRef.current.noteSeek(sec)) return;
           video.currentTime = sec;
           if (plyrRef.current) plyrRef.current.currentTime = sec;
         }}
