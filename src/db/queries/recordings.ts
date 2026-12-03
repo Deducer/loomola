@@ -201,14 +201,15 @@ export async function getRecordingBySlug(
 
 /**
  * Lightweight slug → recording lookup for high-frequency / utility share-page
- * endpoints (progress pings, view tracking, refresh-url, preview-thumbnails).
- * Selects ONLY the columns those routes read — deliberately NOT
+ * endpoints (progress pings, view tracking, refresh-url, preview-thumbnails,
+ * HLS playlists). Selects ONLY the columns those routes read — deliberately NOT
  * aiOutputs.summary (up to 200k chars), chapters/actionItems jsonb, the brand
  * join, the comment-count subquery, or the viewCount round-trip that the full
  * getRecordingBySlug pulls. getRecordingBySlug was being called on every 5s
  * progress beacon during playback, dragging the entire summary out of Postgres
  * each time — a dominant Supabase egress source. Use the fat lookup only for
- * the share-page render itself.
+ * the share-page render itself. `hls` is a ~1 KB jsonb, there for the playlist
+ * routes.
  */
 export async function getRecordingRefBySlug(slug: string) {
   const [row] = await db
@@ -224,6 +225,7 @@ export async function getRecordingRefBySlug(slug: string) {
       previewSpriteKey: mediaObjects.previewSpriteKey,
       durationSeconds: mediaObjects.durationSeconds,
       versionGroupId: mediaObjects.versionGroupId,
+      hls: mediaObjects.hls,
     })
     .from(mediaObjects)
     .leftJoin(aiOutputs, eq(aiOutputs.mediaObjectId, mediaObjects.id))
