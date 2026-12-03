@@ -1,5 +1,24 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { trashRetentionDays } from "@/lib/queue/jobs/purge-deleted";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const r2 = vi.hoisted(() => ({ prefixes: [] as string[] }));
+vi.mock("@/db", () => ({
+  db: {
+    select: () => ({ from: () => ({ where: async () => [] }) }),
+    delete: () => ({ where: async () => {} }),
+  },
+}));
+vi.mock("@/lib/r2/client", () => ({
+  r2BucketName: () => "test",
+  getR2Client: () => ({
+    send: async (c: { input: { Prefix?: string } }) => {
+      r2.prefixes.push(c.input.Prefix ?? "");
+      return {};
+    },
+  }),
+}));
+
+
+import { purgeMediaObject, trashRetentionDays } from "@/lib/queue/jobs/purge-deleted";
 import { deleteObjectsByPrefix } from "@/lib/r2/delete-objects";
 
 afterEach(() => {
@@ -34,5 +53,15 @@ describe("deleteObjectsByPrefix", () => {
     await expect(deleteObjectsByPrefix("slug-no-slash")).rejects.toThrow(
       /unsafe prefix/
     );
+  });
+});
+
+describe("purgeMediaObject", () => {
+  it("reclaims the whole slug prefix, which holds every HLS rendition", async () => {
+    await purgeMediaObject({ id: "m1", slug: "slug1" });
+    expect(r2.prefixes).toEqual(["slug1/"]);
+    for (const key of ["slug1/hls/ab-cd/720.mp4", "slug1/edits/hls/ab-cd/720.m3u8"]) {
+      expect(key.startsWith(r2.prefixes[0])).toBe(true);
+    }
   });
 });

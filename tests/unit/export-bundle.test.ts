@@ -45,6 +45,7 @@ function baseItem(type: "audio" | "video"): ExportBundleMediaData {
       durationSeconds: "49",
       r2CompositeKey: null,
       playbackMp4Key: null,
+    hls: null,
       r2ScreenKey: null,
       r2CameraKey: null,
       r2MicKey: null,

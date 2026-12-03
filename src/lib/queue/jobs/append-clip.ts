@@ -107,6 +107,7 @@ export async function runAppendClipJob(
         .set({
           r2CompositeKey: outputKey,
           playbackMp4Key: null,
+          hls: null,
           compositeThumbnailKey: null,
           previewSpriteKey: null,
           trimStartSec: null,

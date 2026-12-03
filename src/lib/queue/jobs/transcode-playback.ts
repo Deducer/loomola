@@ -8,6 +8,7 @@ import { db } from "@/db";
 import { mediaObjects } from "@/db/schema";
 import { and, eq, isNull } from "drizzle-orm";
 import { probeFps } from "@/lib/review/probe-fps";
+import { enqueueHlsRenditions } from "@/lib/queue/boss";
 import { playbackKeyForComposite } from "@/lib/recordings/artifact-keys";
 
 export const TRANSCODE_PLAYBACK_JOB = "transcode_playback";
@@ -47,6 +48,13 @@ export async function runTranscodePlaybackJob(
     }
 
     console.log(`[transcode-playback] saved ${playbackKey} for ${data.mediaObjectId}`);
+
+    // Best-effort: the MP4 above already plays, so this never fails the job.
+    try {
+      await enqueueHlsRenditions(data);
+    } catch (err) {
+      console.error(`[transcode-playback] failed to enqueue HLS for ${data.mediaObjectId}:`, err);
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

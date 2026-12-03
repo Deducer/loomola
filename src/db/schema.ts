@@ -16,6 +16,7 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { HlsInfo } from "../lib/playback/hls-types";
 import type { ReviewAnnotation } from "../lib/review/annotation";
 
 const tsvector = customType<{ data: string; driverData: string }>({
@@ -219,6 +220,9 @@ export const mediaObjects = pgTable("media_objects", {
   durationSeconds: numeric("duration_seconds"),
   r2CompositeKey: text("r2_composite_key"),
   playbackMp4Key: text("playback_mp4_key"),
+  // Adaptive renditions of r2_composite_key, written only once every object
+  // is uploaded. Null = play the MP4. Cleared when a clip is appended.
+  hls: jsonb("hls").$type<HlsInfo>(),
   r2ScreenKey: text("r2_screen_key"),
   r2CameraKey: text("r2_camera_key"),
   r2MicKey: text("r2_mic_key"),
