@@ -274,6 +274,13 @@
       "when": 1795940000000,
       "tag": "0038_review_status",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796030000000,
+      "tag": "0039_hls",
+      "breakpoints": true
     }
   ]
 }

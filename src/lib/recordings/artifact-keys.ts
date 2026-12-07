@@ -7,6 +7,11 @@ export function compositeEditKey(baseCompositeKey: string, date = new Date()): s
   return `${recordingObjectPrefix(baseCompositeKey)}/edits/composite-${date.getTime()}.mp4`;
 }
 
+/** A compositeEditKey(): the append job's own H.264/AAC output. */
+export function isOwnEncode(compositeKey: string): boolean {
+  return /\/edits\/composite-\d+\.mp4$/.test(compositeKey);
+}
+
 export function playbackKeyForComposite(compositeKey: string): string {
   return `${recordingObjectPrefix(compositeKey)}/playback.mp4`;
 }

@@ -8,6 +8,7 @@ import { db } from "@/db";
 import { mediaObjects } from "@/db/schema";
 import { and, eq, isNull } from "drizzle-orm";
 import { probeFps } from "@/lib/review/probe-fps";
+import { enqueueHlsRenditions } from "@/lib/queue/boss";
 import { playbackKeyForComposite } from "@/lib/recordings/artifact-keys";
 
 export const TRANSCODE_PLAYBACK_JOB = "transcode_playback";
@@ -29,12 +30,33 @@ export async function runTranscodePlaybackJob(
 
   try {
     await ffmpegTranscodePlayback(inputUrl, outputPath);
+
+    // An append may have replaced the composite while ffmpeg ran (or before a
+    // retry): never overwrite or repoint playback with older footage.
+    const isCurrent = and(
+      eq(mediaObjects.id, data.mediaObjectId),
+      eq(mediaObjects.r2CompositeKey, data.compositeKey)
+    );
+    const [current] = await db
+      .select({ id: mediaObjects.id })
+      .from(mediaObjects)
+      .where(isCurrent)
+      .limit(1);
+    if (!current) {
+      console.log(`[transcode-playback] dropped ${data.compositeKey}: no longer current`);
+      return;
+    }
     await uploadFile(playbackKey, outputPath, "video/mp4");
 
-    await db
+    const updated = await db
       .update(mediaObjects)
       .set({ playbackMp4Key: playbackKey })
-      .where(eq(mediaObjects.id, data.mediaObjectId));
+      .where(isCurrent)
+      .returning({ id: mediaObjects.id });
+    if (updated.length === 0) {
+      console.log(`[transcode-playback] not saved, ${data.compositeKey} is no longer current`);
+      return;
+    }
 
     // The thumbnail job probes the source; when that couldn't tell (browser
     // webm), the constant-rate-ish MP4 we just wrote usually can.
@@ -43,10 +65,17 @@ export async function runTranscodePlaybackJob(
       await db
         .update(mediaObjects)
         .set({ fps: String(fps) })
-        .where(and(eq(mediaObjects.id, data.mediaObjectId), isNull(mediaObjects.fps)));
+        .where(and(isCurrent, isNull(mediaObjects.fps)));
     }
 
     console.log(`[transcode-playback] saved ${playbackKey} for ${data.mediaObjectId}`);
+
+    // Best-effort: the MP4 above already plays, so this never fails the job.
+    try {
+      await enqueueHlsRenditions(data);
+    } catch (err) {
+      console.error(`[transcode-playback] failed to enqueue HLS for ${data.mediaObjectId}:`, err);
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -12,6 +12,10 @@ import {
 import { createPortal } from "react-dom";
 import { CommentMarkersOverlay } from "./comment-markers";
 import { Seekbar } from "./seekbar";
+import { useHls, type HlsSource } from "./use-hls";
+import { AUTO, ORIGINAL, qualityOptions } from "@/lib/playback/quality";
+import { RefreshBudget } from "@/lib/playback/refresh-budget";
+import { skipTarget } from "@/lib/playback/skip-target";
 import { effectiveFps, stepFrame } from "@/lib/review/frames";
 import type { CommentThread } from "@/lib/review/comments";
 
@@ -64,6 +68,10 @@ type Props = {
   hideMarkers?: boolean;
   /** Frame stepping is refused (a drawing belongs to this frame). */
   lockFrame?: boolean;
+  /** Adaptive renditions; null = play the MP4 (compare, edit, flag off). */
+  hls?: HlsSource | null;
+  /** MIME type of the uploaded file, offered as Original when playable. */
+  originalType?: string | null;
 };
 
 export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPlayer(
@@ -88,21 +96,30 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
     muted,
     hideMarkers = false,
     lockFrame = false,
+    hls: hlsProp = null,
+    originalType: originalTypeProp = null,
   },
   ref
 ) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
-  const chaptersKey = JSON.stringify(chapters);
   // Keep the first signed URL. router.refresh() (after every comment) hands
   // down a freshly signed one; letting it reach <video src> reloads the
   // video from 0:00. An expired URL is replaced by refreshUrl() instead,
   // which keeps the playhead.
   const [src] = useState(initialSignedUrl);
+  // Same for the adaptive source: it must not appear, change or vanish under
+  // a playing video.
+  const [hls] = useState(hlsProp);
+  const [originalType] = useState(originalTypeProp);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const plyrRef = useRef<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshBudget] = useState(() => new RefreshBudget());
+  // Where to pick up once a refreshed URL loads. Kept across failed refreshes:
+  // the element itself is back at 0:00 and paused by then.
+  const resumeRef = useRef<{ time: number; playing: boolean; apply: () => void } | null>(null);
   const [playerRoot, setPlayerRoot] = useState<HTMLElement | null>(null);
   const [videoWrapper, setVideoWrapper] = useState<HTMLElement | null>(null);
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
@@ -124,12 +141,29 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   // True while full screen was entered by turning the phone, not by the button.
   const rotatedIntoFullscreen = useRef(false);
 
+  const trimRef = useRef({ start: trimStartSec ?? null, end: trimEndSec ?? null });
+  trimRef.current = { start: trimStartSec ?? null, end: trimEndSec ?? null };
+
+  const { sourceRef, state: hlsState } = useHls(videoRef, {
+    slug,
+    hls,
+    mp4Url: src,
+    startAt: trimStartSec && trimStartSec > 0 ? trimStartSec : 0,
+    onChoice: (q) => {
+      if (plyrRef.current) plyrRef.current.quality = q;
+    },
+  });
+
   useEffect(() => {
     if (!videoRef.current) return;
     let cancelled = false;
     (async () => {
       const Plyr = (await import("plyr")).default;
       if (cancelled || !videoRef.current) return;
+      // Plyr applies its starting quality while it builds; only the viewer's
+      // own picks may reach the source.
+      let menuReady = false;
+      if (hls) forgetStoredQuality();
       plyrRef.current = new Plyr(videoRef.current, {
         // Self-host the SVG sprite so CSP does not block Plyr's default CDN.
         iconUrl: "/plyr.svg",
@@ -146,6 +180,21 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         keyboard: { focused: false, global: false },
         // Skip buttons jump 6 s, matching Loom's J/L and arrow-key skip.
         seekTime: SKIP_SECONDS,
+        // ...but through skip(), so they respect the drawing lock and the trim
+        // like the keys do. Returning false cancels Plyr's own seek. Reads
+        // skipRef at click time: the effect must not depend on it.
+        listeners: {
+          rewind: () => {
+            plyrRef.current.lastSeekTime = Date.now(); // keeps touch controls up, as Plyr's own does
+            skipRef.current(-1);
+            return false;
+          },
+          fastForward: () => {
+            plyrRef.current.lastSeekTime = Date.now();
+            skipRef.current(1);
+            return false;
+          },
+        },
         toggleInvert: false,
         displayDuration: true,
         // Chrome reports Infinity for <video>.duration on MediaRecorder
@@ -153,6 +202,25 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         // "0:00 / 0:21" instead of "0:00 / 0:00".
         ...(durationSec && isFinite(durationSec) && durationSec > 0
           ? { duration: durationSec }
+          : {}),
+        // Quality menu. `forced` makes onChange the only thing Plyr runs.
+        // Entries that stop applying are hidden below (see menuOptions).
+        ...(hls
+          ? {
+              quality: {
+                default: AUTO,
+                options: qualityOptions({
+                  names: hls.names,
+                  original: canPlay(videoRef.current, originalType),
+                  native: false,
+                }),
+                forced: true,
+                onChange: (q: number) => {
+                  if (menuReady) sourceRef.current?.choose(q);
+                },
+              },
+              i18n: { qualityLabel: { [AUTO]: "Auto", [ORIGINAL]: "Original" } },
+            }
           : {}),
         // YouTube/Loom-style hover-scrub: Plyr fetches a WebVTT cue list
         // pointing at slices of an R2-hosted sprite sheet. Silently
@@ -183,8 +251,12 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
           "fullscreen",
         ],
       });
+      menuReady = true;
       plyrRef.current.on("timeupdate", () => {
+        // Between two sources the element says 0:00 for a moment.
+        if (sourceRef.current?.isRestoring()) return;
         const t = plyrRef.current?.currentTime ?? 0;
+        const trimEndSec = trimRef.current.end;
         if (
           typeof trimEndSec === "number" &&
           trimEndSec > 0 &&
@@ -249,6 +321,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         if (v?.videoWidth && v.videoHeight) setVideoAspect(`${v.videoWidth} / ${v.videoHeight}`);
         const dur = videoRef.current?.duration ?? 0;
         if (isFinite(dur) && dur > 0) setTotalDuration(dur);
+        const trimStartSec = trimRef.current.start;
         if (
           typeof trimStartSec === "number" &&
           trimStartSec > 0 &&
@@ -264,10 +337,12 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
       plyrRef.current?.destroy();
       plyrRef.current = null;
     };
-    // chaptersKey, not chapters: router.refresh() hands down an equal but
-    // new array after every comment action, which would rebuild Plyr.
+    // Not `chapters`: the AI pass delivers them while the video may already be
+    // playing (early viewing). Not the trim (read through trimRef): Plyr's
+    // destroy() stops the video, swaps it for a clone and leaves our ref on a
+    // detached element, so a rebuilt player never comes back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chaptersKey, onTimeUpdate, onPlayStateChange, onReady, trimStartSec, trimEndSec]);
+  }, [onTimeUpdate, onPlayStateChange, onReady, hls, originalType, sourceRef]);
 
   // 60 fps polling of <video>.currentTime for the chapter bars. The
   // browser's native `timeupdate` event fires roughly every 250 ms, which
@@ -280,7 +355,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
     let last = -1;
     const tick = () => {
       const player = plyrRef.current;
-      if (player) {
+      if (player && !sourceRef.current?.isRestoring()) {
         const t = player.currentTime ?? 0;
         if (t !== last) {
           last = t;
@@ -291,7 +366,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, []);
+  }, [sourceRef]);
 
   // Phones, YouTube-style: turning the phone sideways while the player is on
   // screen goes full screen, and turning it back upright leaves again.
@@ -338,9 +413,10 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
       video.currentTime = sec;
       if (plyrRef.current) plyrRef.current.currentTime = sec;
     };
-    if (video.readyState >= 1) {
+    const source = sourceRef.current;
+    if (video.readyState >= 1 && !source?.isSwitching()) {
       apply();
-    } else {
+    } else if (!source?.noteSeek(sec)) {
       const onMeta = () => {
         apply();
         video.removeEventListener("loadedmetadata", onMeta);
@@ -350,11 +426,23 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
     }
   }
 
+  // Between two adaptive sources the element reads 0:00 and paused; these
+  // answer for the viewer instead.
+  const position = (video: HTMLVideoElement) => sourceRef.current?.position() ?? video.currentTime;
+  const isPaused = (video: HTMLVideoElement) => sourceRef.current?.isPaused() ?? video.paused;
+  function setPlaying(video: HTMLVideoElement, playing: boolean) {
+    const target = sourceRef.current ?? video;
+    if (playing) void Promise.resolve(target.play()).catch(() => {});
+    else target.pause();
+  }
+  const playStateRef = useRef({ isPaused, setPlaying });
+  playStateRef.current = { isPaused, setPlaying };
+
   function step(dir: 1 | -1) {
     const video = videoRef.current;
     if (!video || lockRef.current) return;
-    if (!video.paused) video.pause();
-    seekTo(stepFrame(video.currentTime, fpsRef.current, dir, durationRef.current || undefined));
+    if (!isPaused(video)) setPlaying(video, false);
+    seekTo(stepFrame(position(video), fpsRef.current, dir, durationRef.current || undefined));
   }
 
   const stepRef = useRef(step);
@@ -363,9 +451,15 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   function skip(dir: 1 | -1) {
     const video = videoRef.current;
     if (!video || lockRef.current) return;
-    const end = durationRef.current || video.duration;
-    const target = video.currentTime + dir * SKIP_SECONDS;
-    seekTo(Math.max(0, isFinite(end) && end > 0 ? Math.min(target, end) : target));
+    seekTo(
+      skipTarget({
+        current: position(video),
+        delta: dir * SKIP_SECONDS,
+        duration: durationRef.current || video.duration,
+        trimStart: trimRef.current.start,
+        trimEnd: trimRef.current.end,
+      })
+    );
   }
 
   const skipRef = useRef(skip);
@@ -373,12 +467,16 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
 
   useImperativeHandle(ref, () => ({
     seek: seekTo,
-    getCurrentTime: () => plyrRef.current?.currentTime ?? videoRef.current?.currentTime ?? 0,
+    getCurrentTime: () =>
+      (sourceRef.current?.isRestoring() ? sourceRef.current.position() : null) ??
+      plyrRef.current?.currentTime ?? videoRef.current?.currentTime ?? 0,
     play: () => {
-      void videoRef.current?.play().catch(() => {});
+      if (videoRef.current) setPlaying(videoRef.current, true);
     },
-    pause: () => videoRef.current?.pause(),
-    isPaused: () => videoRef.current?.paused ?? true,
+    pause: () => {
+      if (videoRef.current) setPlaying(videoRef.current, false);
+    },
+    isPaused: () => (videoRef.current ? isPaused(videoRef.current) : true),
     stepFrame: (dir) => stepRef.current(dir),
     getVideoElement: () => videoRef.current,
   }));
@@ -403,8 +501,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
       if (!video) return;
       if (e.key === " ") {
         e.preventDefault();
-        if (video.paused) void video.play().catch(() => {});
-        else video.pause();
+        const player = playStateRef.current;
+        player.setPlaying(video, player.isPaused(video));
         return;
       }
       if (e.key === "," || e.key === ".") {
@@ -420,13 +518,31 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         e.preventDefault();
         const dir = e.key === "ArrowRight" ? 1 : -1;
-        if (video.paused) stepRef.current(dir);
+        if (playStateRef.current.isPaused(video)) stepRef.current(dir);
         else skipRef.current(dir);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [keyboard]);
+
+  // Keep the quality menu to what can be chosen now: renditions only through
+  // hls.js, Original until it fails, and no Quality row when Auto is all.
+  useEffect(() => {
+    const menu = playerRoot?.querySelector(".plyr__menu__container");
+    if (!menu || !hls || !hlsState || hlsState.mode === "pending") return;
+    const options = qualityOptions({
+      names: hls.names,
+      original: hlsState.originalOk && canPlay(videoRef.current, originalType),
+      native: hlsState.mode === "native" || hlsState.mode === "mp4",
+    });
+    for (const b of menu.querySelectorAll<HTMLButtonElement>('[data-plyr="quality"]')) {
+      b.style.display = options.includes(Number(b.value)) ? "" : "none";
+    }
+    const row = plyrRef.current?.elements?.settings?.buttons?.quality as HTMLElement | undefined;
+    if (row) row.style.display = options.length > 1 ? "" : "none";
+    if (hlsState.mode === "mp4" && plyrRef.current) plyrRef.current.quality = AUTO;
+  }, [playerRoot, hls, hlsState, originalType]);
 
   useEffect(() => {
     if (videoRef.current && muted !== undefined) videoRef.current.muted = muted;
@@ -441,16 +557,28 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
       const { url } = (await res.json()) as { url: string };
       const video = videoRef.current;
       if (!video || !plyrRef.current) return;
-      const savedTime = video.currentTime;
-      const wasPlaying = !video.paused;
+      if (sourceRef.current) {
+        // Adaptive session, now on the MP4.
+        sourceRef.current.playMp4(url);
+        setError(null);
+        return;
+      }
+      const prior = resumeRef.current;
+      if (prior) video.removeEventListener("loadedmetadata", prior.apply);
+      const resume = {
+        time: prior?.time ?? video.currentTime,
+        playing: prior?.playing ?? !video.paused,
+        apply: () => {
+          video.currentTime = resume.time;
+          if (resume.playing) void video.play();
+          video.removeEventListener("loadedmetadata", resume.apply);
+          resumeRef.current = null;
+        },
+      };
+      resumeRef.current = resume;
       video.src = url;
       video.load();
-      const onLoaded = () => {
-        video.currentTime = savedTime;
-        if (wasPlaying) void video.play();
-        video.removeEventListener("loadedmetadata", onLoaded);
-      };
-      video.addEventListener("loadedmetadata", onLoaded);
+      video.addEventListener("loadedmetadata", resume.apply);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "refresh_failed");
@@ -460,6 +588,15 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   }
 
   function handleError() {
+    if (sourceRef.current?.onElementError()) return;
+    if (refreshing) return;
+    if (refreshBudget.take(videoRef.current?.currentTime ?? 0)) void refreshUrl();
+    else setError("the video could not be played");
+  }
+
+  function retry() {
+    refreshBudget.reset();
+    refreshBudget.take(videoRef.current?.currentTime ?? 0);
     void refreshUrl();
   }
 
@@ -475,13 +612,26 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
     >
       <video
         ref={videoRef}
-        src={src}
+        // With renditions the source is chosen in the browser (use-hls.ts), so
+        // the MP4 isn't fetched as well. data-fallback-src: see HlsBootFallback.
+        src={hls ? undefined : src}
+        data-fallback-src={hls ? src : undefined}
         controls
         playsInline
         preload="metadata"
         onError={handleError}
+        onSeeking={(e) => refreshBudget.seeked(e.currentTarget.currentTime)}
+        onTimeUpdate={({ currentTarget: v }) =>
+          refreshBudget.played(v.currentTime, !v.paused && !v.seeking)
+        }
         className="aspect-video w-full bg-black object-contain"
       />
+      {hls && (
+        <noscript>
+          <style>{"video[data-fallback-src]{display:none}"}</style>
+          <video src={src} controls playsInline preload="metadata" className="aspect-video w-full bg-black object-contain" />
+        </noscript>
+      )}
       <Seekbar
         playerEl={playerRoot}
         videoEl={videoRef.current}
@@ -492,6 +642,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         onSeek={(sec) => {
           const video = videoRef.current;
           if (!video) return;
+          if (sourceRef.current?.isSwitching() && sourceRef.current.noteSeek(sec)) return;
           video.currentTime = sec;
           if (plyrRef.current) plyrRef.current.currentTime = sec;
         }}
@@ -511,7 +662,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         <div className="mt-2 flex items-center gap-3 rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm">
           <span className="opacity-80">Playback interrupted ({error}).</span>
           <button
-            onClick={() => void refreshUrl()}
+            onClick={retry}
             className="rounded bg-red-500/80 px-2 py-1 text-xs text-white"
           >
             Retry
@@ -534,6 +685,26 @@ function isLandscape() {
   return screen.orientation
     ? screen.orientation.type.startsWith("landscape")
     : Math.abs(Number(window.orientation)) === 90;
+}
+
+/** Plausibly playable here. A file that then fails goes back to Auto. */
+function canPlay(video: HTMLVideoElement | null, type: string | null) {
+  return !!type && !!video?.canPlayType(type);
+}
+
+/**
+ * Plyr remembers the last quality for the whole site and starts the next video
+ * with it. A choice (Original above all) is for one video only.
+ */
+function forgetStoredQuality() {
+  try {
+    const stored = JSON.parse(localStorage.getItem("plyr") ?? "null");
+    if (!stored || !("quality" in stored)) return;
+    delete stored.quality;
+    localStorage.setItem("plyr", JSON.stringify(stored));
+  } catch {
+    /* storage blocked: nothing was remembered */
+  }
 }
 
 /**

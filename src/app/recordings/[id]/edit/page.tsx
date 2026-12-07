@@ -23,6 +23,11 @@ import { listStack, listStackCandidates } from "@/db/queries/versions";
 import { ViewerShell } from "@/components/viewer/viewer-shell";
 import { ProcessingStatusWatcher } from "@/components/processing-status-watcher";
 import { extensionForKey } from "@/lib/recordings/artifact-keys";
+import {
+  playbackKeyFor,
+  summaryPlaceholderFor,
+  transcriptPlaceholderFor,
+} from "@/lib/playback/watchable";
 import type { Metadata } from "next";
 import type { Word } from "@/lib/viewer/paragraphs";
 
@@ -77,7 +82,7 @@ export default async function EditRecordingPage({
   ];
 
   const isReady = rec.status === "ready" && !!rec.r2CompositeKey;
-  const playbackKey = rec.playbackMp4Key ?? rec.r2CompositeKey;
+  const playbackKey = playbackKeyFor(rec);
   const durationSec =
     rec.durationSeconds != null ? parseFloat(String(rec.durationSeconds)) : null;
   const playerAccent = rec.brand?.accentColor ?? "#8b5cf6";
@@ -117,8 +122,7 @@ export default async function EditRecordingPage({
     rec.type === "video" ? listStackCandidates(user.id, rec.id) : Promise.resolve([]),
   ]);
 
-  const signedVideoUrl =
-    isReady && playbackKey ? await presignGet(playbackKey) : null;
+  const signedVideoUrl = playbackKey ? await presignGet(playbackKey) : null;
   const dropoffBuckets =
     isReady && durationSec != null ? bucketize(maxWatched, durationSec, 10) : [];
   const viewCount = rec.viewCount;
@@ -215,6 +219,14 @@ export default async function EditRecordingPage({
                   actionItems={rec.aiActionItems ?? []}
                   words={words}
                   fullText={transcript?.fullText ?? ""}
+                  transcriptPlaceholder={transcriptPlaceholderFor(
+                    rec.status,
+                    !!transcript
+                  )}
+                  summaryPlaceholder={summaryPlaceholderFor(
+                    rec.status,
+                    !!rec.aiSummary
+                  )}
                   isOwner={true}
                   comments={commentRows}
                   fps={rec.fps != null ? Number(rec.fps) : null}

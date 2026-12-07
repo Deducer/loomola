@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { VideoPlayer, type VideoPlayerHandle } from "./video-player";
+import type { HlsSource } from "./use-hls";
 import { TranscriptPanel } from "./transcript-panel";
 import { ChaptersList } from "./chapters-list";
 import { SummaryBlock } from "./summary-block";
@@ -50,6 +51,11 @@ export type ViewerShellProps = {
   actionItems: Array<{ timestamp_sec: number; text: string }>;
   words: Word[];
   fullText: string;
+  /** Shown in the transcript area while the transcript is still to come or
+   *  failed (video watchable before the pipeline finishes). */
+  transcriptPlaceholder?: string | null;
+  /** Same for the summary area, which follows the AI summary, not the transcript. */
+  summaryPlaceholder?: string | null;
   isOwner: boolean;
   comments: ReviewComment[];
   trimStartSec: number | null;
@@ -58,6 +64,9 @@ export type ViewerShellProps = {
   previewThumbnailsVttUrl: string | null;
   /** Probed frame rate (null = unknown). */
   fps?: number | null;
+  /** Share page only: adaptive renditions and the source file's MIME type. */
+  hls?: HlsSource | null;
+  originalType?: string | null;
   afterPlayer?: ReactNode;
   stickyPlayer?: boolean;
   showCommentForm?: boolean;
@@ -81,6 +90,8 @@ export function ViewerShell({
   actionItems,
   words,
   fullText,
+  transcriptPlaceholder = null,
+  summaryPlaceholder = null,
   isOwner,
   comments: serverComments,
   trimStartSec,
@@ -88,6 +99,8 @@ export function ViewerShell({
   durationSec,
   previewThumbnailsVttUrl,
   fps = null,
+  hls = null,
+  originalType = null,
   afterPlayer,
   stickyPlayer = false,
   showCommentForm = true,
@@ -344,6 +357,9 @@ export function ViewerShell({
         // away from it while the tool is out.
         lockFrame={draft.tool !== null && !isEmptyAnnotation(draft.annotation)}
         muted={muted}
+        // Compare keeps two players frame-locked on their MP4s.
+        hls={compareWith ? null : hls}
+        originalType={originalType}
       />
   );
 
@@ -383,6 +399,7 @@ export function ViewerShell({
           words={words}
           wordsEndpoint={`/api/v/${slug}/transcript-words`}
           fullText={fullText}
+          placeholder={transcriptPlaceholder}
           currentTime={currentTime}
           onSeek={handleSeek}
           showTimestamps
@@ -423,7 +440,7 @@ export function ViewerShell({
         playerBlock
       )}
 
-      <SummaryBlock summary={summary} />
+      <SummaryBlock summary={summary} placeholder={summaryPlaceholder} />
       <ActionItemsBlock actionItems={actionItems} onSeek={handleSeek} />
       <ChaptersList chapters={chapters} onSeek={handleSeek} />
     </>

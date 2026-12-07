@@ -37,6 +37,12 @@ import {
   type TranscodePlaybackJobData,
 } from "./jobs/transcode-playback";
 import {
+  HLS_JOB_OPTIONS,
+  HLS_RENDITIONS_JOB,
+  runHlsRenditionsJob,
+  type HlsRenditionsJobData,
+} from "./jobs/hls-renditions";
+import {
   MIX_AUDIO_JOB,
   runMixAudioJob,
   type MixAudioJobData,
@@ -73,7 +79,7 @@ import {
 } from "./jobs/append-clip";
 import { WATCHDOG_JOB, WATCHDOG_CRON, runWatchdogJob } from "./jobs/watchdog";
 import { PURGE_JOB, PURGE_CRON, runPurgeJob } from "./jobs/purge-deleted";
-import { enableGranola } from "@/lib/feature-flags";
+import { enableGranola, enableHls } from "@/lib/feature-flags";
 
 // The singleton lives on globalThis, not module scope: instrumentation.ts
 // (the boot-warm hook) is compiled into its own webpack bundle with its own
@@ -119,6 +125,7 @@ async function init(): Promise<PgBoss> {
   await boss.createQueue(THUMBNAIL_JOB);
   await boss.createQueue(PREVIEW_SPRITE_JOB);
   await boss.createQueue(TRANSCODE_PLAYBACK_JOB);
+  await boss.createQueue(HLS_RENDITIONS_JOB);
   await boss.createQueue(SUGGEST_FOLDER_JOB);
   await boss.createQueue(SUGGEST_SPEAKERS_JOB);
   await boss.createQueue(APPEND_CLIP_JOB);
@@ -229,6 +236,14 @@ async function init(): Promise<PgBoss> {
   await boss.work<TranscodePlaybackJobData>(TRANSCODE_PLAYBACK_JOB, WORKER_OPTIONS, async (jobs) => {
     for (const job of jobs) await runTranscodePlaybackJob(job.data);
   });
+  // One encode at a time: one worker, one job per fetch.
+  await boss.work<HlsRenditionsJobData>(
+    HLS_RENDITIONS_JOB,
+    { ...WORKER_OPTIONS, batchSize: 1, localConcurrency: 1 },
+    async (jobs) => {
+      for (const job of jobs) await runHlsRenditionsJob(job.data, { signal: job.signal });
+    }
+  );
   await boss.work<AppendClipJobData>(APPEND_CLIP_JOB, WORKER_OPTIONS, async (jobs) => {
     for (const job of jobs) {
       const result = await runAppendClipJob(job.data);
@@ -348,7 +363,7 @@ async function init(): Promise<PgBoss> {
   }
 
   console.log(
-    `[pg-boss] started and workers registered (${granolaEnabled ? 14 : 10} queues)`
+    `[pg-boss] started and workers registered (${granolaEnabled ? 15 : 11} queues)`
   );
   return boss;
 }
@@ -394,6 +409,13 @@ export async function enqueuePlaybackTranscode(
 ): Promise<void> {
   const boss = await getBoss();
   await boss.send(TRANSCODE_PLAYBACK_JOB, data, PLAYBACK_JOB_OPTIONS);
+}
+
+/** Queues the adaptive renditions; a no-op while the flag is off. */
+export async function enqueueHlsRenditions(data: HlsRenditionsJobData): Promise<void> {
+  if (!enableHls(data.mediaObjectId)) return;
+  const boss = await getBoss();
+  await boss.send(HLS_RENDITIONS_JOB, data, HLS_JOB_OPTIONS);
 }
 
 const PLAYBACK_JOB_OPTIONS = {
