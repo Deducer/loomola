@@ -15,7 +15,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "doctor": "tsx scripts/doctor.ts",
     "smoke": "doppler run --project dissonance-cloud --config prd_loom -- node scripts/e2e-smoke.mjs",
-    "mcp-smoke": "doppler run --project dissonance-cloud --config prd_loom -- tsx scripts/mcp-smoke.ts",
+    "mcp-smoke": "doppler run --project dissonance-cloud --config prd_loom -- env MCP_SMOKE_URL=${MCP_SMOKE_URL:-https://loom.dissonance.cloud} tsx scripts/mcp-smoke.ts",
     "desktop-smoke": "tsx scripts/desktop-smoke.ts",
     "desktop-smoke:write": "tsx scripts/desktop-smoke.ts --write"
   },

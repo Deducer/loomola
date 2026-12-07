@@ -103,6 +103,14 @@ async function main(): Promise<void> {
   try {
     const alreadyRunning = await isServerUp();
     if (!alreadyRunning) {
+      // A local dev server boots pg-boss workers (src/instrumentation.ts), so
+      // under production credentials it would take jobs off the production
+      // queue. Only start one when asked to, against a non-production database.
+      if (process.env.MCP_SMOKE_START_SERVER !== "1") {
+        throw new Error(
+          `${BASE_URL} is not reachable. Set MCP_SMOKE_URL, or MCP_SMOKE_START_SERVER=1 to start a local dev server (never with production credentials).`
+        );
+      }
       child = startDevServer();
       child.once("exit", (code) => {
         if (code !== null && code !== 0) {
