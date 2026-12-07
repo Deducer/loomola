@@ -74,19 +74,40 @@ export function getClassifierLlm(): LanguageModel {
   throw new Error(`Unsupported LLM_CLASSIFIER_PROVIDER: ${provider}`);
 }
 
+type FallbackTarget = { provider: "anthropic" | "openrouter"; modelId: string };
+
 /**
- * Returns a cached fallback LanguageModel via OpenRouter, or null if
- * OPENROUTER_API_KEY is not set. Used by `generateObjectWithFallback`
- * when the primary provider returns a non-retryable error (credits,
- * auth, hard rate-limit). Model defaults to a cheap structured-output
- * capable model — override with LLM_FALLBACK_MODEL in Doppler.
+ * Where the fallback goes. It prefers the provider the primary is NOT on:
+ * fallbacks exist for credit, auth and hard rate-limit errors, and those hit
+ * a whole account, so a same-provider fallback fails with the primary
+ * (2026-12-07: an empty OpenRouter balance plus a retired fallback model
+ * stopped every video's AI step for five days). Override with
+ * LLM_FALLBACK_PROVIDER / LLM_FALLBACK_MODEL.
  */
+export function fallbackTarget(env: Record<string, string | undefined>): FallbackTarget | null {
+  const primary = env.LLM_PROVIDER ?? "anthropic";
+  const keys = { anthropic: env.ANTHROPIC_API_KEY, openrouter: env.OPENROUTER_API_KEY };
+  const preferred = env.LLM_FALLBACK_PROVIDER as FallbackTarget["provider"] | undefined;
+  const order: FallbackTarget["provider"][] = preferred
+    ? [preferred]
+    : primary === "openrouter"
+      ? ["anthropic", "openrouter"]
+      : ["openrouter"];
+  const provider = order.find((p) => keys[p]);
+  if (!provider) return null;
+  const defaultModel = provider === "anthropic" ? DEFAULT_LLM_MODEL_ID : "anthropic/claude-haiku-5.5";
+  return { provider, modelId: env.LLM_FALLBACK_MODEL ?? defaultModel };
+}
+
+/** Cached fallback model, or null when no fallback key is set. Used by
+ * `generateObjectWithFallback` after a non-retryable primary error. */
 export function getFallbackLlm(): LanguageModel | null {
   if (cachedFallback) return cachedFallback;
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey) return null;
-  const modelId = process.env.LLM_FALLBACK_MODEL ?? "google/gemini-2.5-flash";
-  const openrouter = createOpenRouter({ apiKey });
-  cachedFallback = openrouter(modelId);
+  const target = fallbackTarget(process.env);
+  if (!target) return null;
+  cachedFallback =
+    target.provider === "anthropic"
+      ? createAnthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })(target.modelId)
+      : createOpenRouter({ apiKey: process.env.OPENROUTER_API_KEY! })(target.modelId);
   return cachedFallback;
 }

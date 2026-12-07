@@ -73,7 +73,7 @@ export async function generateObjectWithFallback<T>(
     const fallback = getFallbackLlm();
     if (!fallback || !isNonRetryableProviderError(err)) throw err;
     console.warn(
-      "[ai-fallback] primary failed non-retryably, falling back to OpenRouter:",
+      "[ai-fallback] primary failed non-retryably, using the fallback model:",
       err instanceof Error ? err.message : String(err)
     );
     const result = await generateObject({ model: fallback, ...settings });
@@ -99,7 +99,7 @@ export async function generateTextWithFallback(
     const fallback = getFallbackLlm();
     if (!fallback || !isNonRetryableProviderError(err)) throw err;
     console.warn(
-      "[ai-fallback] primary failed non-retryably, falling back to OpenRouter:",
+      "[ai-fallback] primary failed non-retryably, using the fallback model:",
       err instanceof Error ? err.message : String(err)
     );
     const result = await generateText({ model: fallback, ...rest });
