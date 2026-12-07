@@ -115,7 +115,7 @@ async function runVideoInsightsJobInner(
     durationSec < 60
       ? []
       : object.chapters.map((c) => ({
-          start_sec: Math.min(c.start_sec, durationSec),
+          start_sec: Math.min(Math.max(0, c.start_sec), durationSec),
           title: c.title,
         }));
   const actionItems = object.action_items.map((a) => ({

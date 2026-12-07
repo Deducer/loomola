@@ -78,11 +78,11 @@ describe("chaptersSchema", () => {
     expect(r.success).toBe(true);
   });
 
-  it("rejects negative timestamps", () => {
+  it("accepts negative timestamps (the jobs clamp to 0; Anthropic rejects schema bounds)", () => {
     const r = chaptersSchema.safeParse({
       chapters: [{ start_sec: -1, title: "Oops" }],
     });
-    expect(r.success).toBe(false);
+    expect(r.success).toBe(true);
   });
 });
 

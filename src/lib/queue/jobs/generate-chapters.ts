@@ -54,7 +54,7 @@ export async function runChaptersJob(data: ChaptersJobData): Promise<void> {
   });
 
   const clamped = object.chapters.map((c) => ({
-    start_sec: Math.min(c.start_sec, durationSec),
+    start_sec: Math.min(Math.max(0, c.start_sec), durationSec),
     title: c.title,
   }));
 

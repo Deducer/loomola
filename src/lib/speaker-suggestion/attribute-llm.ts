@@ -26,7 +26,7 @@ export const speakerAttributionSchema = z.object({
   attributions: z
     .array(
       z.object({
-        speakerIdx: z.number().int().min(0),
+        speakerIdx: z.number(), // no .int()/.min(): Anthropic rejects number bounds; verifyAttributions drops unasked idxs
         attendeeName: z
           .string()
           .nullable()
@@ -37,8 +37,7 @@ export const speakerAttributionSchema = z.object({
           .max(300)
           .describe("Verbatim transcript snippet proving the mapping. Will be checked literally — paraphrasing invalidates the attribution."),
       })
-    )
-    .max(32),
+    ), // no .max(): Anthropic rejects maxItems; verifyAttributions keeps only asked speakers
 });
 
 export type RawAttribution = z.infer<typeof speakerAttributionSchema>["attributions"][number];
