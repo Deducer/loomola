@@ -95,11 +95,11 @@ The outside judge is history: past review items on the task board record which e
 4. **Sync cut-over** and write-back. The review item on the task board goes away.
 5. **Web review**, review profiles, live-partner matching.
 
-## 6. Decisions for Ian
+## 6. Decisions (Ian, 2026-12-10)
 
-1. **Is the team tool still a destination?** The sync on the mini assumes team calls moved to the task board on 2026-12-08. If the team tool is staying, phase 4 needs a second route.
-2. **Other people's items:** keep them in the note only, or send them somewhere?
-3. **Share page:** after finalising, show approved items only (recommended), or keep showing everything?
-4. **Old meetings:** leave un-finalised ones as they are (recommended), or mark everything before the cut-over as finalised?
-5. **Videos:** screen recordings get action items today. Review them too, or audio notes only (recommended)?
-6. **No auto-finalise.** A meeting nobody reviews sends nothing downstream. Recommended, but it means skipped reviews are silent; the "to review" marker is the only nudge.
+1. **One task system downstream, and it may change.** Finalised items go to the task board only; the team tool is no longer a destination. Loomola must not know which task system it is: it exposes finalised items and accepts a link back (`external_ref`, `external_url`), nothing more. Swapping task managers means changing the sync, not Loomola.
+2. **Other people's items stay in the note.** Nothing is sent anywhere for them, for now.
+3. **Share page shows approved items only** once a meeting is finalised.
+4. **Old meetings are left as they are.** Nothing before the cut-over is marked finalised.
+5. **Audio notes only to start.** Screen recordings keep today's read-only list. Revisit if reviewing them would improve accuracy enough to be worth the extra step.
+6. **No auto-finalise.** An unreviewed meeting sends nothing downstream, so the UI has to make "not reviewed yet" hard to miss: the marker on the home list and at the top of the note, and a count of meetings waiting.

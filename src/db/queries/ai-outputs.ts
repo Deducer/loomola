@@ -1,3 +1,4 @@
+import { syncGeneratedActionItems } from "@/db/queries/action-item-rows";
 import { db } from "@/db";
 import { aiOutputs, mediaObjects } from "@/db/schema";
 import { eq, sql } from "drizzle-orm";
@@ -119,6 +120,13 @@ export async function updateActionItems(
     .update(aiOutputs)
     .set({ actionItems })
     .where(eq(aiOutputs.mediaObjectId, mediaObjectId));
+  // Audio notes also keep reviewable rows. Best-effort: a failure here must
+  // not fail the notes job, which has already saved its output.
+  try {
+    await syncGeneratedActionItems(mediaObjectId, actionItems);
+  } catch (error) {
+    console.error(`[action-items] row sync failed for ${mediaObjectId}`, error);
+  }
 }
 
 /**

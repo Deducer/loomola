@@ -11,6 +11,7 @@ import {
   bigint,
   doublePrecision,
   boolean,
+  date,
   primaryKey,
   uniqueIndex,
   index,
@@ -260,6 +261,8 @@ export const mediaObjects = pgTable("media_objects", {
     withTimezone: true,
   }),
   obsidianSyncedAt: timestamp("obsidian_synced_at", { withTimezone: true }),
+  // Set when the owner finalises this meeting's action items; null = not reviewed.
+  actionsFinalizedAt: timestamp("actions_finalized_at", { withTimezone: true }),
   sourceContextHint: text("source_context_hint"),
   // AI-suggested folder. Populated by the suggest_folder pg-boss job after
   // generate_title_summary completes for any note that arrives without a
@@ -801,5 +804,40 @@ export const webhookNonces = pgTable(
   (t) => ({
     recordingIdIdx: index("webhook_nonces_recording_id_idx").on(t.recordingId),
     expiresAtIdx: index("webhook_nonces_expires_at_idx").on(t.expiresAt),
+  })
+);
+
+// One reviewable action item. `ai_outputs.action_items` is the pipeline's raw
+// output; these rows are what the owner approves, edits and finalises.
+export const actionItems = pgTable(
+  "action_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    mediaObjectId: uuid("media_object_id")
+      .notNull()
+      .references(() => mediaObjects.id, { onDelete: "cascade" }),
+    ownerId: uuid("owner_id").notNull(),
+    position: integer("position").notNull().default(0),
+    text: text("text").notNull(),
+    timestampSec: doublePrecision("timestamp_sec"),
+    origin: text("origin").notNull().default("ai"), // ai | live | manual
+    state: text("state").notNull().default("suggested"), // suggested | approved | rejected
+    kind: text("kind"),
+    assigneePersonId: uuid("assignee_person_id").references(() => people.id, { onDelete: "set null" }),
+    assigneeLabel: text("assignee_label"),
+    isMine: boolean("is_mine"),
+    project: text("project"),
+    dueOn: date("due_on"),
+    // Set when the owner changes text, assignee, project or due date.
+    editedAt: timestamp("edited_at", { withTimezone: true }),
+    // Written back by whatever created a task from this item. Loomola does
+    // not know which task system that is.
+    externalRef: text("external_ref"),
+    externalUrl: text("external_url"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => ({
+    mediaIdx: index("action_items_media_idx").on(t.mediaObjectId, t.position),
   })
 );

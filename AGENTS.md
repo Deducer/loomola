@@ -296,8 +296,19 @@ Spec: [`docs/superpowers/specs/2026-12-10-live-call-partner-design.md`](docs/sup
   - **Watcher `--post`.** Without it `partner-shadow.mjs` only logs, as before. With it, each check posts a heartbeat and the gated intents (`toEvents`). An intent whose playbook entry has `"lane": "facts"` is answered by `research()`: the playbook's `research.command` runs in code with the model's search words as one cleaned argument (no shell), then a second tool-less model call may answer only from those results and must name the result it used; no answer, no row. Local file paths are never sent as links.
   - **Desktop.** `UI/Notes/PartnerFeed.swift`: `PartnerFeedModel` polls every 5 s while the note records, `PartnerStatus.evaluate` (pure, tested) turns the heartbeat into listening / quiet (75 s without a check-in) / finished, and `PartnerPill` + `PartnerPanel` sit in the note header beside Stop. The pill is hidden until a partner has checked in on that note. Partner text is model output about a call: shown with `Text(verbatim:)`, links only when http(s).
   - **The judge.** `scripts/partner-replay-export.mjs <mediaId> <out.json>` (read-only, needs `DATABASE_URL`) dumps a past note as caption-like lines plus its action items; `scripts/partner-replay.mjs --playbook … --call … --out …` replays it through the same `step()` the live watcher runs and scores it: a larger tool-less model only matches noticed items to the answer key, the numbers are counted in code. Exports hold private transcripts: keep them out of the repo. Re-run it before changing the prompt, the gate or a playbook.
+  - **Replay scores (2026-12-10, three past calls, `haiku`).** First prompt: 5 of 18 answer-key items caught, 7 of 7 noticed items genuine. After the casual-commitment rules and `mergeTurns` (fragments joined into speaker turns in the prompt): 11 of 18 caught, 16 of 21 genuine. Target is 80% caught. About $1.50 per hour of call. `--until <sec>` replays only the start of a long call.
   - **Not built:** a count on the floating pill, the Ideas lane (the table and panel accept it; no playbook produces it), any worker.
 - **Not verified:** the route, tools and desktop push against a real server and a real call (unit tests and a desktop build only).
+
+## Action item review, phase 1 (🔨 built 2026-12-10 on `feat/AB-46-partner-rung1`, not deployed) — read before touching action items
+
+Spec and Ian's decisions: [`docs/superpowers/specs/2026-12-10-action-item-review-design.md`](docs/superpowers/specs/2026-12-10-action-item-review-design.md). Migration `0042_action_item_rows.sql`.
+
+- **Two stores on purpose.** `ai_outputs.action_items` is still the pipeline's raw list and still what the desktop, web note page, share page, exports and MCP `loomola_action_items` read. `action_items` rows (audio notes only) are the reviewable copy; nothing reads them yet except the new API. Moving the readers is phase 2.
+- **Decisions win.** `updateActionItems` calls `syncGeneratedActionItems`, which applies `mergeGenerated` (`src/lib/action-items/merge.ts`, pure, tested): only rows that are still `origin = ai`, `state = suggested` and never edited are replaced; a rejected or kept row's text is never re-added; a finalised meeting is not touched. Delete is a stored rejection for the same reason.
+- **Finalise.** `media_objects.actions_finalized_at`; `POST /api/notes/:id/action-items/finalize` rejects whatever is still suggested, `/reopen` clears it. Edits return 409 `finalized` until reopened. `GET` shows approved rows only once finalised.
+- **No task system in here.** Rows carry `external_ref` / `external_url` for whatever creates a task downstream; Loomola must not learn which system that is (Ian: it may change).
+- **Not built:** the review UI, the classifier (`kind`, assignee, `is_mine` stay null), MCP fields and write-back, the sync cut-over.
 
 ## Out-of-Stage-1 Scope (deferred, separate spec when picked up)
 

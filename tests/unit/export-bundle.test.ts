@@ -66,6 +66,7 @@ function baseItem(type: "audio" | "video"): ExportBundleMediaData {
       audioSegments: null,
       obsidianSaveRequestedAt: null,
       obsidianSyncedAt: null,
+      actionsFinalizedAt: null,
       sourceContextHint: null,
       suggestedFolderId: null,
       suggestedFolderAt: null,
