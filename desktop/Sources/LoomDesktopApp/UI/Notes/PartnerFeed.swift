@@ -1,0 +1,247 @@
+import SwiftUI
+
+/// The live call partner's output for one note, from `GET /api/notes/:id/partner`.
+struct PartnerFeedResponse: Decodable, Equatable, Sendable {
+    struct Session: Decodable, Equatable, Sendable {
+        let playbook: String
+        let lastSeq: Int
+        let startedAt: String
+        let lastSeenAt: String
+    }
+
+    struct Event: Decodable, Equatable, Identifiable, Sendable {
+        let id: String
+        let lane: String
+        let status: String
+        let title: String
+        let detail: String?
+        let sourceLabel: String?
+        let sourceUrl: String?
+        let evidence: String?
+        let atSec: Double?
+    }
+
+    let now: String
+    let session: Session?
+    let events: [Event]
+}
+
+/// What the header pill says. Pure, so it is tested without a server.
+enum PartnerStatus: Equatable {
+    /// No partner has checked in on this note.
+    case absent
+    /// Checked in within the last `staleAfter` seconds.
+    case listening(secondsAgo: Int)
+    /// Recording, but the partner has gone quiet.
+    case quiet(secondsAgo: Int)
+    /// A finished note the partner followed.
+    case finished
+
+    /// The watcher checks every 30 s; two missed checks means something is wrong.
+    static let staleAfter: TimeInterval = 75
+
+    static func evaluate(feed: PartnerFeedResponse?, isRecording: Bool) -> PartnerStatus {
+        guard let feed, let session = feed.session else {
+            return (feed?.events.isEmpty ?? true) ? .absent : .finished
+        }
+        guard isRecording else { return .finished }
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let now = parser.date(from: feed.now), let seen = parser.date(from: session.lastSeenAt) else {
+            return .quiet(secondsAgo: 0)
+        }
+        let ago = max(0, Int(now.timeIntervalSince(seen).rounded()))
+        return TimeInterval(ago) <= staleAfter ? .listening(secondsAgo: ago) : .quiet(secondsAgo: ago)
+    }
+}
+
+struct PartnerLane: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let events: [PartnerFeedResponse.Event]
+
+    /// Heard, Facts, Ideas, in that order; empty lanes are left out.
+    static func lanes(from events: [PartnerFeedResponse.Event]) -> [PartnerLane] {
+        [("heard", "Heard"), ("facts", "Facts"), ("ideas", "Ideas")].compactMap { id, title in
+            let rows = events.filter { $0.lane == id }
+            return rows.isEmpty ? nil : PartnerLane(id: id, title: title, events: rows)
+        }
+    }
+}
+
+@MainActor
+final class PartnerFeedModel: ObservableObject {
+    static let pollInterval: TimeInterval = 5
+
+    @Published private(set) var feed: PartnerFeedResponse?
+    private var task: Task<Void, Never>?
+    private var followedId: String?
+
+    var openCount: Int { feed?.events.filter { $0.status == "open" }.count ?? 0 }
+
+    /// Polls while `live`; loads once otherwise. A 404 (feature off) ends it.
+    func follow(mediaId: String?, live: Bool, backend: BackendClient?) {
+        guard followedId != mediaId || task == nil else { return }
+        task?.cancel()
+        followedId = mediaId
+        feed = nil
+        guard let mediaId, let backend else { return }
+        task = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let latest = try? await backend.getPartnerFeed(mediaId: mediaId) else { return }
+                guard let self, !Task.isCancelled else { return }
+                if self.feed != latest { self.feed = latest }
+                guard live else { return }
+                try? await Task.sleep(nanoseconds: UInt64(Self.pollInterval * 1_000_000_000))
+            }
+        }
+    }
+
+    func stop() {
+        task?.cancel()
+        task = nil
+        followedId = nil
+    }
+}
+
+/// Header pill: a dot that shows the partner is listening, and how many
+/// things it has for you. Click for the panel.
+struct PartnerPill: View {
+    let status: PartnerStatus
+    let count: Int
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle().fill(dotColor).frame(width: 7, height: 7)
+            Text(label)
+                .font(DSFont.Body.sm().weight(.medium))
+                .lineLimit(1)
+            if count > 0 {
+                Text("\(count)")
+                    .font(DSFont.Body.sm().weight(.semibold))
+                    .monospacedDigit()
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(DSColor.Accent.aiMuted))
+            }
+        }
+        .foregroundStyle(DSColor.Text.secondary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(DSColor.Bg.surface))
+        .overlay { Capsule().strokeBorder(DSColor.Border.subtle, lineWidth: 1) }
+        .contentShape(Capsule())
+        .overlay { ActionHitArea(action: action).clipShape(Capsule()) }
+        .help(help)
+    }
+
+    private var label: String {
+        switch status {
+        case .absent, .finished: return "Partner"
+        case .listening: return "Partner listening"
+        case .quiet: return "Partner quiet"
+        }
+    }
+
+    private var dotColor: Color {
+        switch status {
+        case .listening: return DSColor.State.success
+        case .quiet: return DSColor.State.warning
+        case .absent, .finished: return DSColor.Text.tertiary
+        }
+    }
+
+    private var help: String {
+        switch status {
+        case .listening(let ago): return "The call partner last checked this call \(ago) s ago."
+        case .quiet(let ago): return "The call partner has not checked in for \(ago) s."
+        case .finished: return "What the call partner noticed on this call."
+        case .absent: return "No call partner on this note."
+        }
+    }
+}
+
+/// The panel behind the pill. Text comes from a model reading a call, so it
+/// is shown as plain text and links open only when they are http(s).
+struct PartnerPanel: View {
+    let status: PartnerStatus
+    let events: [PartnerFeedResponse.Event]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DSSpacing.md) {
+            Text(headline)
+                .font(DSFont.Body.sm())
+                .foregroundStyle(DSColor.Text.tertiary)
+            let lanes = PartnerLane.lanes(from: events)
+            if lanes.isEmpty {
+                Text("Nothing noticed yet.")
+                    .font(DSFont.Body.md())
+                    .foregroundStyle(DSColor.Text.secondary)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: DSSpacing.md) {
+                        ForEach(lanes) { lane in
+                            VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                                Text(lane.title.uppercased())
+                                    .font(DSFont.Body.sm().weight(.semibold))
+                                    .foregroundStyle(DSColor.Text.tertiary)
+                                ForEach(lane.events) { event in row(event) }
+                            }
+                        }
+                    }
+                }
+                .frame(maxHeight: 420)
+            }
+        }
+        .padding(DSSpacing.lg)
+        .frame(width: 380, alignment: .leading)
+    }
+
+    private var headline: String {
+        switch status {
+        case .listening(let ago): return "Listening. Last check \(ago) s ago."
+        case .quiet(let ago): return "Quiet for \(ago) s. The partner may have stopped."
+        case .finished: return "From this call."
+        case .absent: return "No call partner on this note."
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ event: PartnerFeedResponse.Event) -> some View {
+        let cancelled = event.status == "cancelled"
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: event.title)
+                .font(DSFont.Body.md().weight(.medium))
+                .foregroundStyle(cancelled ? DSColor.Text.tertiary : DSColor.Text.primary)
+                .strikethrough(cancelled)
+                .fixedSize(horizontal: false, vertical: true)
+            if let detail = event.detail, !detail.isEmpty {
+                Text(verbatim: detail)
+                    .font(DSFont.Body.sm())
+                    .foregroundStyle(DSColor.Text.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let label = event.sourceLabel, !label.isEmpty {
+                if let raw = event.sourceUrl, let url = URL(string: raw), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                    Link(destination: url) {
+                        Text(verbatim: "Source: \(label)").font(DSFont.Body.sm()).lineLimit(1)
+                    }
+                } else {
+                    Text(verbatim: "Source: \(label)")
+                        .font(DSFont.Body.sm())
+                        .foregroundStyle(DSColor.Text.tertiary)
+                        .lineLimit(1)
+                }
+            }
+            if let evidence = event.evidence, !evidence.isEmpty {
+                Text(verbatim: "“\(evidence)”")
+                    .font(DSFont.Body.sm())
+                    .italic()
+                    .foregroundStyle(DSColor.Text.tertiary)
+                    .lineLimit(2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

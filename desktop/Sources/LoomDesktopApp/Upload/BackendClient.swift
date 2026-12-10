@@ -425,6 +425,11 @@ actor BackendClient {
         )
     }
 
+    /// What the live call partner noticed on a note. Throws on 404 (feature off).
+    func getPartnerFeed(mediaId: String) async throws -> PartnerFeedResponse {
+        try await get(path: "/api/notes/\(mediaId)/partner")
+    }
+
     /// Caption lines from a note that is still recording (live call partner).
     func appendLiveCaptionLines(mediaId: String, lines: [LiveCaptionLine]) async throws {
         let _: EmptyResponse = try await post(

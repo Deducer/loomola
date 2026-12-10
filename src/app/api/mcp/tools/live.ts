@@ -4,6 +4,7 @@ import {
   listLiveCaptionSessions,
   readLiveFeed,
 } from "@/db/queries/live-captions";
+import { recordPartnerTick } from "@/db/queries/partner";
 import { enablePartner } from "@/lib/feature-flags";
 import { findOwnedMedia } from "./lookup";
 import { getMcpOwnerId } from "./owner";
@@ -108,6 +109,52 @@ export function registerLiveTools(server: McpServer): void {
         nextScreenshotMs: described.at(-1)?.offsetMs ?? input.sinceScreenshotMs,
         lastLineAt: feed.lastLineAt ? toIso(feed.lastLineAt) : null,
       });
+    }
+  );
+
+  server.registerTool(
+    "loomola_partner_post",
+    {
+      title: "Post what the call partner noticed",
+      description:
+        "Check in on a call being followed (keeps the desktop's \"listening\" indicator alive) and add or update rows in its Partner tab. `key` identifies a row: posting it again updates it, e.g. with status `cancelled`. Lanes: `heard` (a decision or request), `facts` (a sourced answer), `ideas`. Shown only to the note's owner. `sourceUrl` must be http(s).",
+      inputSchema: z.object({
+        recording: z.string().min(1),
+        playbook: z.string().min(1).max(80),
+        lastSeq: z.number().int().min(0).default(0),
+        events: z
+          .array(
+            z.object({
+              key: z.string().min(1).max(200),
+              lane: z.enum(["heard", "facts", "ideas"]),
+              status: z.enum(["open", "cancelled"]).default("open"),
+              title: z.string().trim().min(1).max(300),
+              detail: z.string().max(2000).optional(),
+              sourceLabel: z.string().max(200).optional(),
+              sourceUrl: z.string().max(2000).regex(/^https?:\/\//).optional(),
+              evidence: z.string().max(2000).optional(),
+              atSec: z.number().min(0).optional(),
+            })
+          )
+          .max(20)
+          .default([]),
+      }),
+    },
+    async (input) => {
+      if (!enablePartner()) return off();
+      const ownerId = await getMcpOwnerId();
+      const media = await findOwnedMedia(ownerId, input.recording);
+      if (!media || media.type !== "audio") {
+        return errorContent("not_found", "No audio note matches that id or slug.");
+      }
+      const result = await recordPartnerTick({
+        mediaObjectId: media.id,
+        ownerId,
+        playbook: input.playbook,
+        lastSeq: input.lastSeq,
+        events: input.events,
+      });
+      return jsonContent({ ok: true, ...result });
     }
   );
 }

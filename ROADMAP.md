@@ -557,6 +557,7 @@ An agent that follows a call while it records. Spec: [`docs/superpowers/specs/20
 |---|---|
 | `live_caption_lines` + `POST /api/notes/:id/transcript/live-lines` (`ENABLE_PARTNER`) | Built, unit-tested |
 | MCP `loomola_live_sessions`, `loomola_live_feed` | Built |
+| Rung 1: partner events + heartbeat (migration 0041), `loomola_partner_post`, watcher `--post` with a Facts lane, desktop Partner pill and panel, replay judge (`partner-replay.mjs`) | Built 2026-12-10 on `feat/AB-46-partner-rung1`, not deployed |
 | Desktop 5 s caption push (Settings → Live captions for agents) | Built, cursor unit-tested |
 | `scripts/partner-shadow.mjs` log-only watcher | Built, gate unit-tested, model call tried on a made-up transcript |
 | Deploy, set the flag, run the watcher against real calls | Open |

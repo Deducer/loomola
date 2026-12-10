@@ -8,6 +8,7 @@ import {
   jsonb,
   integer,
   bigserial,
+  bigint,
   doublePrecision,
   boolean,
   primaryKey,
@@ -504,6 +505,47 @@ export const liveCaptionLines = pgTable(
       t.ownerId,
       t.createdAt
     ),
+  })
+);
+
+// One row per call the partner is following: the heartbeat behind the
+// desktop's "listening" indicator.
+export const partnerSessions = pgTable("partner_sessions", {
+  mediaObjectId: uuid("media_object_id")
+    .primaryKey()
+    .references(() => mediaObjects.id, { onDelete: "cascade" }),
+  ownerId: uuid("owner_id").notNull(),
+  playbook: text("playbook").notNull(),
+  lastSeq: bigint("last_seq", { mode: "number" }).notNull().default(0),
+  startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+// What the partner noticed on a call. Written by an agent through MCP; the
+// text comes from a model reading a call, so render it as plain text only.
+export const partnerEvents = pgTable(
+  "partner_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    mediaObjectId: uuid("media_object_id")
+      .notNull()
+      .references(() => mediaObjects.id, { onDelete: "cascade" }),
+    ownerId: uuid("owner_id").notNull(),
+    // Chosen by the writer; posting the same key again updates the row.
+    clientKey: text("client_key").notNull(),
+    lane: text("lane").notNull(), // heard | facts | ideas
+    status: text("status").notNull().default("open"), // open | cancelled
+    title: text("title").notNull(),
+    detail: text("detail"),
+    sourceLabel: text("source_label"),
+    sourceUrl: text("source_url"),
+    evidence: text("evidence"),
+    atSec: doublePrecision("at_sec"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => ({
+    mediaKeyIdx: uniqueIndex("partner_events_media_key_idx").on(t.mediaObjectId, t.clientKey),
   })
 );
 

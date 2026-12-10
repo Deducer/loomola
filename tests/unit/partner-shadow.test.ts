@@ -70,3 +70,68 @@ describe("prompt and window", () => {
     expect(trimWindow(lines, 150).map((l: { seq: number }) => l.seq)).toEqual([2, 3]);
   });
 });
+
+// @ts-expect-error plain .mjs script, no types
+import { parseSearchResults, research, toEvents } from "../../scripts/partner-shadow.mjs";
+
+const KB = ` 1. 2026-09-19  gmail:personal  Weekly folder change  [#14099919]
+    …a new folder each week…
+    → https://mail.example.com/#all/1a0a
+
+ 2. 2026-11-06  claude  Sheet row 75  [#12839148]
+    …row 75…
+    → /Users/me/sessions/x.jsonl
+`;
+const factsBook = {
+  ...playbook,
+  intents: [...playbook.intents, { type: "question", lane: "facts", when: "A factual question.", fields: ["query"] }],
+  research: { command: ["kb", "search", "{query}", "--limit", "6"] },
+};
+const question = { type: "question", description: "Which folder do recreations go in?", query: "recreation; rm -rf $(folder)", confidence: 0.9, evidenceSeqs: [7] };
+
+describe("facts lane", () => {
+  it("parses search results with their pointers", () => {
+    expect(parseSearchResults(KB)).toEqual([
+      { n: 1, label: "2026-09-19  gmail:personal  Weekly folder change", pointer: "https://mail.example.com/#all/1a0a" },
+      { n: 2, label: "2026-11-06  claude  Sheet row 75", pointer: "/Users/me/sessions/x.jsonl" },
+    ]);
+  });
+  it("passes the search words as one cleaned argument and cites the result", async () => {
+    let argv: string[] = [];
+    const found = await research(question, factsBook, {
+      search: async (a: string[]) => { argv = a; return KB; },
+      ask: async () => ({ found: true, answer: "The newest dated weekly folder", result: 1 }),
+    });
+    expect(argv).toEqual(["kb", "search", "recreation  rm -rf   folder", "--limit", "6"]);
+    expect(found).toEqual({
+      answer: "The newest dated weekly folder",
+      sourceLabel: "2026-09-19  gmail:personal  Weekly folder change",
+      sourceUrl: "https://mail.example.com/#all/1a0a",
+    });
+  });
+  it("never links a local file path, and shows nothing when the answer is not found", async () => {
+    const local = await research(question, factsBook, { search: async () => KB, ask: async () => ({ found: true, answer: "Row 75", result: 2 }) });
+    expect(local.sourceUrl).toBeUndefined();
+    expect(await research(question, factsBook, { search: async () => KB, ask: async () => ({ found: false, answer: "", result: 0 }) })).toBeNull();
+    expect(await research(question, factsBook, { search: async () => KB, ask: async () => ({ found: true, answer: "Made up", result: 9 }) })).toBeNull();
+  });
+});
+
+describe("toEvents", () => {
+  it("turns accepted and cancelled intents into rows, and drops rejected ones", async () => {
+    const s = state();
+    const verdicts = gate([{ ...intent, owner: "Sam", timecode: "12:40" }, { ...intent, type: "send_email" }], playbook, s);
+    const events = await toEvents(verdicts, playbook, s);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ lane: "heard", title: "Sam: Temple wide at 12:40", detail: "Timecode 12:40", atSec: 10 });
+    const cancelled = await toEvents(gate([{ ...intent, cancel: true }], playbook, s), playbook, s);
+    expect(cancelled[0]).toMatchObject({ status: "cancelled", key: events[0].key });
+  });
+  it("posts a facts row only when research found an answer", async () => {
+    const s = state();
+    const verdicts = gate([question], factsBook, s);
+    expect(await toEvents(verdicts, factsBook, s, async () => null)).toEqual([]);
+    const rows = await toEvents(verdicts, factsBook, s, async () => ({ answer: "Newest weekly folder", sourceLabel: "mail" }));
+    expect(rows[0]).toMatchObject({ lane: "facts", title: "Newest weekly folder", detail: question.description, sourceLabel: "mail" });
+  });
+});

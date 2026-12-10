@@ -182,6 +182,8 @@ struct NoteWorkspaceView: View {
     @State private var transcript: NoteTranscriptResponse? = nil
     @State private var reviewActionItems: [EnhanceActionItemDTO] = []
     @State private var transcriptDrawerOpen = false
+    @StateObject private var partner = PartnerFeedModel()
+    @State private var showPartnerPanel = false
     /// Whether the transcript's end is more than a screen's slack below
     /// the viewport, so a reader who scrolled up isn't yanked back by
     /// every new segment and gets a "Jump to latest" pill instead. The
@@ -499,6 +501,10 @@ struct NoteWorkspaceView: View {
             .opacity(0)
         )
         .onAppear { handleAppear() }
+        .task(id: partnerMediaId) {
+            partner.follow(mediaId: partnerMediaId, live: isRecording, backend: viewModel.backendClient)
+        }
+        .onDisappear { partner.stop() }
         .onDisappear {
             reviewAutosaveTask?.cancel()
             pollEnhanceTask?.cancel()
@@ -1003,6 +1009,7 @@ struct NoteWorkspaceView: View {
                 templatePickerPopover
             }
             stopResumePill
+            partnerPill
             Spacer(minLength: DSSpacing.md)
             if transcriptDrawerOpen {
                 transcriptHeaderControls
@@ -1020,6 +1027,25 @@ struct NoteWorkspaceView: View {
         transcriptDrawerOpen.toggle()
         if transcriptDrawerOpen, !isRecording, transcript == nil, !loadingTranscript {
             loadTranscript()
+        }
+    }
+
+    private var partnerMediaId: String? {
+        switch target {
+        case .recording: return viewModel.activeAudioRecordingId
+        case .reviewing(let recording): return recording.id
+        }
+    }
+
+    /// Shown only once a call partner has checked in on this note.
+    @ViewBuilder
+    private var partnerPill: some View {
+        let status = PartnerStatus.evaluate(feed: partner.feed, isRecording: isRecording)
+        if status != .absent {
+            PartnerPill(status: status, count: partner.openCount) { showPartnerPanel.toggle() }
+                .popover(isPresented: $showPartnerPanel, arrowEdge: .bottom) {
+                    PartnerPanel(status: status, events: partner.feed?.events ?? [])
+                }
         }
     }
 

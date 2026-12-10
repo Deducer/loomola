@@ -1,0 +1,48 @@
+{
+  "name": "heard",
+  "match": {
+    "titlePattern": "(?i)weekly edit review",
+    "attendeesAny": []
+  },
+  "context": "A working call of a small team. The recorder wants a running list of what was actually decided and who agreed to do what.",
+  "intents": [
+    {
+      "type": "action_item",
+      "when": "A specific person agrees or is asked to do a specific piece of work after the call, and nobody objects. Say who and what.",
+      "fields": [
+        "description",
+        "owner"
+      ]
+    },
+    {
+      "type": "decision",
+      "when": "The group settles a question about what will or will not be done. A suggestion that is still being discussed is not a decision.",
+      "fields": [
+        "description"
+      ]
+    },
+    {
+      "type": "question",
+      "lane": "facts",
+      "when": "Someone asks a factual question about the recorder's own work, files, past decisions or dates that the recorder would have to look up. Not opinions, not questions answered in the next sentence.",
+      "fields": [
+        "description",
+        "query"
+      ]
+    }
+  ],
+  "minConfidence": 0.7,
+  "model": "haiku",
+  "tickSeconds": 30,
+  "windowSeconds": 150,
+  "research": {
+    "command": [
+      "kb",
+      "search",
+      "{query}",
+      "--limit",
+      "6"
+    ],
+    "model": "haiku"
+  }
+}
