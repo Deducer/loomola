@@ -50,7 +50,8 @@ export async function listLiveCaptionSessions(params: {
   ownerId: string;
   withinSeconds: number;
 }) {
-  const since = new Date(Date.now() - params.withinSeconds * 1000);
+  // Passed as text: a Date inside a raw sql`` fragment is not serialised by the driver.
+  const since = new Date(Date.now() - params.withinSeconds * 1000).toISOString();
   const active = await db
     .select({
       mediaObjectId: liveCaptionLines.mediaObjectId,
@@ -62,7 +63,7 @@ export async function listLiveCaptionSessions(params: {
     .from(liveCaptionLines)
     .where(eq(liveCaptionLines.ownerId, params.ownerId))
     .groupBy(liveCaptionLines.mediaObjectId)
-    .having(sql`max(${liveCaptionLines.createdAt}) >= ${since}`);
+    .having(sql`max(${liveCaptionLines.createdAt}) >= ${since}::timestamptz`);
   if (active.length === 0) return [];
 
   const media = await db
