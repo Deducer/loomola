@@ -9,6 +9,7 @@ struct LoomDesktopApp: App {
 
     init() {
         MeetingScreenshotSelfTest.runAndExitIfRequested()
+        SystemAudioSelfTest.runAndExitIfRequested()
         FontLoader.registerAll()
     }
 
