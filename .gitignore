@@ -19,3 +19,4 @@ tsconfig.tsbuildinfo
 .superpowers/
 docs/Granola UI Screenshots/
 .claude/settings.local.json
+.claude/worktrees/
