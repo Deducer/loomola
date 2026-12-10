@@ -115,6 +115,10 @@ final class RecorderViewModel: ObservableObject {
     /// window (other people's shared screens) into the note.
     @Published private(set) var meetingScreenshotsEnabled: Bool =
         UserDefaults.standard.object(forKey: "loomola.meetingScreenshotsEnabled") as? Bool ?? false
+    /// Send finished caption lines to the server during a recording so an
+    /// agent can follow the call. Off by default.
+    @Published private(set) var liveCaptionFeedEnabled: Bool =
+        UserDefaults.standard.object(forKey: "loomola.liveCaptionFeedEnabled") as? Bool ?? false
     @Published private(set) var calendarRemindersEnabled: Bool =
         CalendarReminderPreferences.isEnabled
     @Published private(set) var nativeMessagingStatus = "Chrome bridge can be installed after the extension is loaded."
@@ -164,6 +168,7 @@ final class RecorderViewModel: ObservableObject {
     private var audioNoteRecorder: AudioNoteRecorder?
     let liveTranscription = LiveTranscriptionCoordinator()
     private var meetingScreenshots: MeetingScreenshotCapturer?
+    private var liveCaptionFeed: LiveCaptionFeed?
     /// Recorded-audio seconds already in the note when this segment started
     /// (a resumed note), so screenshot offsets continue from there.
     private var meetingScreenshotOffsetBase: TimeInterval = 0
@@ -668,6 +673,46 @@ final class RecorderViewModel: ObservableObject {
         statusMessage = enabled
             ? "Meeting screenshots enabled."
             : "Meeting screenshots disabled."
+    }
+
+    func setLiveCaptionFeedEnabled(_ enabled: Bool) {
+        guard liveCaptionFeedEnabled != enabled else { return }
+        liveCaptionFeedEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: "loomola.liveCaptionFeedEnabled")
+        if enabled {
+            startLiveCaptionFeedIfEnabled()
+        } else {
+            liveCaptionFeed?.stop()
+            liveCaptionFeed = nil
+        }
+        statusMessage = enabled
+            ? "Live captions for agents enabled."
+            : "Live captions for agents disabled."
+    }
+
+    /// Like the screenshot loop, this ends by itself once the note stops
+    /// being the active recording. The stop path sends the last lines.
+    private func startLiveCaptionFeedIfEnabled() {
+        liveCaptionFeed?.stop()
+        liveCaptionFeed = nil
+        guard liveCaptionFeedEnabled,
+              liveTranscriptionEnabled,
+              activeRecordingKind == .audio,
+              let mediaId = activeAudioRecordingId,
+              let backendClient
+        else { return }
+        let feed = LiveCaptionFeed(
+            offsetSeconds: meetingScreenshotOffsetBase,
+            segments: { [weak self] in self?.liveTranscription.segments ?? [] },
+            isActive: { [weak self] in
+                self?.activeAudioRecordingId == mediaId && self?.liveCaptionFeedEnabled == true
+            },
+            send: { lines in
+                try await backendClient.appendLiveCaptionLines(mediaId: mediaId, lines: lines)
+            }
+        )
+        liveCaptionFeed = feed
+        feed.start()
     }
 
     /// Starts saving meeting-window screenshots to the active audio note.
@@ -1803,6 +1848,7 @@ final class RecorderViewModel: ObservableObject {
                 isStartingRecording = false
                 meetingScreenshotOffsetBase = resume?.recording.durationSeconds ?? 0
                 startMeetingScreenshotsIfEnabled()
+                startLiveCaptionFeedIfEnabled()
                 if resume == nil {
                     attachCalendarAttendees(recordingId: session.backendRecordingId)
                 }
@@ -2002,6 +2048,9 @@ final class RecorderViewModel: ObservableObject {
                 if let mediaId = pendingMediaId {
                     _ = await persistAudioTitle(mediaId: mediaId, title: pendingTitle)
                     let transcriptSnapshot = await liveTranscription.finishAndSnapshot()
+                    await liveCaptionFeed?.flush(final: true)
+                    liveCaptionFeed?.stop()
+                    liveCaptionFeed = nil
                     finalTranscriptSnapshot = transcriptSnapshot
                     if !isResumedSegment,
                        !transcriptSnapshot.fullText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

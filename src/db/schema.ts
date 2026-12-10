@@ -8,6 +8,7 @@ import {
   jsonb,
   integer,
   bigserial,
+  doublePrecision,
   boolean,
   primaryKey,
   uniqueIndex,
@@ -469,6 +470,40 @@ export const noteAttachments = pgTable(
       t.mediaObjectId
     ),
     ownerIdx: index("note_attachments_owner_idx").on(t.ownerId),
+  })
+);
+
+// Caption lines pushed by the desktop app while a note records (live call
+// partner, phase 0). Append-only; the saved transcript does not read these.
+export const liveCaptionLines = pgTable(
+  "live_caption_lines",
+  {
+    seq: bigserial("seq", { mode: "number" }).primaryKey(),
+    mediaObjectId: uuid("media_object_id")
+      .notNull()
+      .references(() => mediaObjects.id, { onDelete: "cascade" }),
+    ownerId: uuid("owner_id").notNull(),
+    // Chosen by the sender; a retried push with the same key is ignored.
+    clientKey: text("client_key").notNull(),
+    // "mic" = the person recording; "system" = everyone else on the call.
+    source: text("source").notNull(),
+    speaker: integer("speaker"),
+    text: text("text").notNull(),
+    startSec: doublePrecision("start_sec").notNull(),
+    endSec: doublePrecision("end_sec").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => ({
+    mediaKeyIdx: uniqueIndex("live_caption_lines_media_key_idx").on(
+      t.mediaObjectId,
+      t.clientKey
+    ),
+    ownerCreatedIdx: index("live_caption_lines_owner_created_idx").on(
+      t.ownerId,
+      t.createdAt
+    ),
   })
 );
 

@@ -1,0 +1,19 @@
+{
+  "name": "film-team",
+  "match": {
+    "titlePattern": "(?i)weekly edit review",
+    "attendeesAny": []
+  },
+  "context": "A weekly call where a small film team reviews the current cut and decides which shots to replace.",
+  "intents": [
+    {
+      "type": "recreate_asset",
+      "when": "Someone decides that a specific image or video shot should be replaced or recreated. A passing complaint is not a decision.",
+      "fields": ["description", "timecode"]
+    }
+  ],
+  "minConfidence": 0.7,
+  "model": "haiku",
+  "tickSeconds": 30,
+  "windowSeconds": 150
+}

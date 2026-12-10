@@ -549,6 +549,19 @@ Not verified by hand: drawing alignment on 16:9 and 9:16 videos at two window si
 
 Follow-ups: wipe/overlay compare, drawing on touch.
 
+## Live call partner, phase 0 (🔨 built 2026-12-10, off by default, not deployed)
+
+An agent that follows a call while it records. Spec: [`docs/superpowers/specs/2026-12-10-live-call-partner-design.md`](docs/superpowers/specs/2026-12-10-live-call-partner-design.md).
+
+| Piece | Status |
+|---|---|
+| `live_caption_lines` + `POST /api/notes/:id/transcript/live-lines` (`ENABLE_PARTNER`) | Built, unit-tested |
+| MCP `loomola_live_sessions`, `loomola_live_feed` | Built |
+| Desktop 5 s caption push (Settings → Live captions for agents) | Built, cursor unit-tested |
+| `scripts/partner-shadow.mjs` log-only watcher | Built, gate unit-tested, model call tried on a made-up transcript |
+| Deploy, set the flag, run the watcher against real calls | Open |
+| Partner tab, worker, playbooks for real call types (phase 1) | Open, waits on the shadow results |
+
 ## Adaptive playback and early viewing (🔨 built 2026-12-03; adaptive part off by default)
 
 Spec: [`2026-12-03-adaptive-playback-design.md`](docs/superpowers/specs/2026-12-03-adaptive-playback-design.md). Migration `0039_hls.sql` (one nullable column).

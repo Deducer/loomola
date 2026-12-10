@@ -271,6 +271,16 @@ struct SettingsSheet: View {
                     )
                 )
                 settingsToggleRow(
+                    title: "Live captions for agents",
+                    subtitle: "While recording a note, send each finished caption line to your Loomola server every few seconds, so an agent you have set up can follow the call as it happens. Needs live transcription on, and the server's partner feature on. Nothing is sent to anyone else.",
+                    isOn: Binding(
+                        get: { viewModel.liveCaptionFeedEnabled },
+                        set: { enabled in
+                            viewModel.setLiveCaptionFeedEnabled(enabled)
+                        }
+                    )
+                )
+                settingsToggleRow(
                     title: "Calendar attendees",
                     subtitle: calendarAttendeesSubtitle,
                     isOn: Binding(

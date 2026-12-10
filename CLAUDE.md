@@ -378,6 +378,17 @@ Spec: [`docs/superpowers/specs/2026-12-03-adaptive-playback-design.md`](docs/sup
 - **Scripts.** `scripts/measure-playback.mjs` (local only) compares MP4 and HLS startup and stalls on a throttled link. `scripts/backfill-hls.ts` lists older videos, encodes them with `--execute`, and obeys the flag in its own environment; run it on another machine, after approval.
 - **Measured 2026-12-03:** on the local clips the stall rule passes (none at 1.5, 3 or 8 Mbps). The startup rule fails: when play is pressed early (video just in the page, or controls just up) HLS shows its first frame 0.8 to 3.5 s later than the MP4; pressed at 5 s it is about even except on heavy clips at 1.5 Mbps, and at 8 s even within a frame. Don't enable for everyone on these numbers without a decision.
 
+## Live call partner, phase 0 (🔨 built 2026-12-10 on `feat/AB-46-live-caption-feed`, off by default) — read before touching live captions
+
+Spec: [`docs/superpowers/specs/2026-12-10-live-call-partner-design.md`](docs/superpowers/specs/2026-12-10-live-call-partner-design.md). Migration `0040_live_caption_lines.sql`. Phase 0 is the feed and a log-only watcher; no partner UI and no worker exist yet.
+
+- **Flag.** `ENABLE_PARTNER=true` (needs `ENABLE_GRANOLA` too; `enablePartner()`). Off: `POST /api/notes/:id/transcript/live-lines` is a 404 and the two MCP tools return `partner_disabled`.
+- **Feed.** `live_caption_lines` is append-only. `seq` (bigserial) orders it; `(media_object_id, client_key)` is unique, so a retried push stores nothing twice. It is separate from `transcripts`: the at-stop snapshot, batch transcript and speaker recognition never read it.
+- **Desktop.** `LiveCaptionFeed` (`Capture/LiveCaptionFeed.swift`) sends finished lines every 5 s when Settings → "Live captions for agents" is on (`loomola.liveCaptionFeedEnabled`, off by default) and live transcription is on. `LiveCaptionFeedCursor` (pure, tested) holds a line back until it is 4 s behind the newest, because the echo suppressor can still trim or drop recent lines, and remembers lines by source + start time because trimmed segments get new ids. The stop path sends the rest (`flush(final: true)`). A 404 stops it for that recording. `source` is `mic` (the recorder) or `system` (everyone else).
+- **MCP.** `loomola_live_sessions` (notes that got a line in the last N seconds, with calendar title and attendee names) and `loomola_live_feed { recording, sinceSeq, sinceScreenshotMs }` (new lines, described screenshots, notes typed so far, and the cursors to pass back).
+- **Shadow watcher.** `scripts/partner-shadow.mjs --playbook <file> --log <file.jsonl>` polls the feed, asks a small model through `claude -p --tools ""` (no tools, no MCP) for intents from the playbook's fixed list, and logs every intent with a verdict from `gate()` (plain code: type allowed, confidence, cited lines exist, not a duplicate). It starts nothing. Example playbook: `docs/partner/playbook.example.json`; real playbooks stay outside this repo. One check on a made-up transcript took about 5 s and $0.005.
+- **Not verified:** the route, tools and desktop push against a real server and a real call (unit tests and a desktop build only).
+
 ## Out-of-Stage-1 Scope (deferred, separate spec when picked up)
 
 - ~~**macOS desktop app**~~ — ✅ shipped Stage 4 (premium recorder) + Stage 5 (visual restructure) + Stage 7 (stability + Granola UX).

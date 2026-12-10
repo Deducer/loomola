@@ -425,6 +425,14 @@ actor BackendClient {
         )
     }
 
+    /// Caption lines from a note that is still recording (live call partner).
+    func appendLiveCaptionLines(mediaId: String, lines: [LiveCaptionLine]) async throws {
+        let _: EmptyResponse = try await post(
+            path: "/api/notes/\(mediaId)/transcript/live-lines",
+            body: LiveCaptionLinesRequest(lines: lines)
+        )
+    }
+
     func setNoteTemplate(mediaId: String, templateId: String) async throws {
         let _: EmptyResponse = try await jsonRequest(
             method: "PATCH",

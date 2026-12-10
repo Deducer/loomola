@@ -1,7 +1,7 @@
 # Live call partner — design brief
 
 **Date:** 2026-12-10
-**Status:** Scoping only. Nothing is built. Waiting on Ian's decisions in section 8.
+**Status:** Phase 0 approved and built on `feat/AB-46-live-caption-feed` (2026-12-10), not deployed. Later phases wait on the decisions in section 8.
 **Author:** Claude (scoping session), for Ian's review.
 
 ## The short version

@@ -5,6 +5,7 @@ import { registerCommentTools } from "./tools/comments";
 import { registerStatusTools } from "./tools/status";
 import { registerUploadTools } from "./tools/upload";
 import { registerVersionTools } from "./tools/versions";
+import { registerLiveTools } from "./tools/live";
 import { registerGetMediaTool } from "./tools/get-media";
 import { registerRecentMeetingsTool } from "./tools/recent-meetings";
 import { registerRecentRecordingsTool } from "./tools/recent-recordings";
@@ -42,6 +43,7 @@ export function createLoomolaMcpServer(): McpServer {
   registerVersionTools(server);
   registerStatusTools(server);
   registerCommentTools(server);
+  registerLiveTools(server);
 
   return server;
 }
