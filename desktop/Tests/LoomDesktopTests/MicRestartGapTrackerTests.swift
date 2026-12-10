@@ -267,3 +267,12 @@ final class MicRestartGapTrackerTests: XCTestCase {
         XCTAssertEqual(silence, 8, accuracy: 0.0001)
     }
 }
+
+final class MicStartFormatRaceTests: XCTestCase {
+    func testOnlyTheFormatErrorIsRetried() {
+        let race = NSError(domain: "com.apple.coreaudio.avfaudio", code: -10868)
+        XCTAssertTrue(MicrophoneCaptureCoordinator.isFormatRace(race))
+        XCTAssertFalse(MicrophoneCaptureCoordinator.isFormatRace(NSError(domain: "com.apple.coreaudio.avfaudio", code: -10875)))
+        XCTAssertFalse(MicrophoneCaptureCoordinator.isFormatRace(NSError(domain: NSOSStatusErrorDomain, code: -10868)))
+    }
+}

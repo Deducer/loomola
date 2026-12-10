@@ -119,14 +119,38 @@ final class MicrophoneCaptureCoordinator: NSObject, AVCaptureAudioDataOutputSamp
         pausedTotal = 0
         pausedSince = nil
         gapLock.unlock()
-        try startEngine(
-            deviceID: deviceID,
-            outputURL: outputURL,
-            voiceProcessingEnabled: voiceProcessingEnabled,
-            createWriter: true,
-            epoch: 0
-        )
+        // A Bluetooth headset changes its mic format as it switches to its
+        // call profile, which opening the mic triggers. If that lands between
+        // reading the format and starting the engine, the start fails with
+        // kAudioUnitErr_FormatNotSupported. A fresh engine a moment later
+        // reads the settled format. The writer adapts to whatever arrives.
+        var attempt = 1
+        while true {
+            do {
+                try startEngine(
+                    deviceID: deviceID,
+                    outputURL: outputURL,
+                    voiceProcessingEnabled: voiceProcessingEnabled,
+                    createWriter: true,
+                    epoch: 0
+                )
+                break
+            } catch {
+                guard Self.isFormatRace(error), attempt < Self.maxStartAttempts else { throw error }
+                print("[mic] input format changed during start, retrying (\(attempt)/\(Self.maxStartAttempts))")
+                attempt += 1
+                Thread.sleep(forTimeInterval: 0.7)
+            }
+        }
         startWatchdog()
+    }
+
+    static let maxStartAttempts = 3
+
+    /// kAudioUnitErr_FormatNotSupported from AVAudioEngine.
+    static func isFormatRace(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        return nsError.domain == "com.apple.coreaudio.avfaudio" && nsError.code == -10868
     }
 
     private func startEngine(
