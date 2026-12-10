@@ -37,15 +37,4 @@ DO $$ BEGIN
       AS PERMISSIVE FOR ALL TO authenticated, anon USING (false) WITH CHECK (false);
   END IF;
 END $$;
---> statement-breakpoint
--- Existing audio notes: copy their items in as suggestions. Nothing is marked finalised.
-INSERT INTO "action_items" ("media_object_id", "owner_id", "position", "text", "timestamp_sec")
-SELECT m."id", m."owner_id", (item.ordinality - 1)::int, left(item.value->>'text', 1000),
-       CASE WHEN jsonb_typeof(item.value->'timestamp_sec') = 'number' THEN (item.value->>'timestamp_sec')::double precision END
-FROM "ai_outputs" a
-JOIN "media_objects" m ON m."id" = a."media_object_id"
-CROSS JOIN LATERAL jsonb_array_elements(a."action_items") WITH ORDINALITY AS item(value, ordinality)
-WHERE m."type" = 'audio'
-  AND jsonb_typeof(a."action_items") = 'array'
-  AND coalesce(item.value->>'text', '') <> ''
-  AND NOT EXISTS (SELECT 1 FROM "action_items" x WHERE x."media_object_id" = m."id");
+-- Existing meetings are not copied in: they keep their read-only list (Ian, 2026-12-10).

@@ -425,6 +425,38 @@ actor BackendClient {
         )
     }
 
+    // MARK: Action item review
+
+    func getActionReview(mediaId: String) async throws -> ActionReviewResponse {
+        try await get(path: "/api/notes/\(mediaId)/action-items")
+    }
+
+    func addActionItem(mediaId: String, text: String) async throws -> ActionReviewItem {
+        let response: ActionReviewItemResponse = try await post(
+            path: "/api/notes/\(mediaId)/action-items", body: ActionItemTextRequest(text: text))
+        return response.item
+    }
+
+    func setActionItemState(mediaId: String, itemId: String, state: String) async throws -> ActionReviewItem {
+        let response: ActionReviewItemResponse = try await patch(
+            path: "/api/notes/\(mediaId)/action-items/\(itemId)", body: ActionItemStateRequest(state: state))
+        return response.item
+    }
+
+    func setActionItemText(mediaId: String, itemId: String, text: String) async throws -> ActionReviewItem {
+        let response: ActionReviewItemResponse = try await patch(
+            path: "/api/notes/\(mediaId)/action-items/\(itemId)", body: ActionItemTextRequest(text: text))
+        return response.item
+    }
+
+    func finalizeActionItems(mediaId: String) async throws {
+        let _: EmptyResponse = try await post(path: "/api/notes/\(mediaId)/action-items/finalize", body: EmptyRequest())
+    }
+
+    func reopenActionItems(mediaId: String) async throws {
+        let _: EmptyResponse = try await post(path: "/api/notes/\(mediaId)/action-items/reopen", body: EmptyRequest())
+    }
+
     /// What the live call partner noticed on a note. Throws on 404 (feature off).
     func getPartnerFeed(mediaId: String) async throws -> PartnerFeedResponse {
         try await get(path: "/api/notes/\(mediaId)/partner")
@@ -1190,6 +1222,8 @@ struct RecentRecordingDTO: Decodable, Equatable, Sendable {
     let calendarEventStartedAt: String?
     /// Transcription finished and heard no words (silent recording).
     let noSpeech: Bool?
+    /// Suggested action items not reviewed yet. Absent from older servers.
+    let actionsToReview: Int?
     /// Version stack (Stage 25): how many drafts the stack holds and this
     /// row's place in it. Absent from older servers.
     let versionCount: Int?
@@ -1212,6 +1246,7 @@ struct RecentRecordingDTO: Decodable, Equatable, Sendable {
         calendarEventTitle: String? = nil,
         calendarEventStartedAt: String? = nil,
         noSpeech: Bool? = nil,
+        actionsToReview: Int? = nil,
         versionCount: Int? = nil,
         versionNumber: Int? = nil
     ) {
@@ -1231,6 +1266,7 @@ struct RecentRecordingDTO: Decodable, Equatable, Sendable {
         self.calendarEventTitle = calendarEventTitle
         self.calendarEventStartedAt = calendarEventStartedAt
         self.noSpeech = noSpeech
+        self.actionsToReview = actionsToReview
         self.versionCount = versionCount
         self.versionNumber = versionNumber
     }

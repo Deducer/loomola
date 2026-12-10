@@ -394,6 +394,8 @@ struct RecentRecording: Identifiable, Equatable {
     var calendarEventTitle: String?
     /// Silent recording: flag it so it doesn't pass for a normal one.
     var noSpeech = false
+    /// Suggested action items waiting for review on this note.
+    var actionsToReview = 0
     /// Version stack: the list shows only the latest draft, badged "v3".
     var versionCount = 1
     var versionNumber = 1
@@ -455,6 +457,7 @@ struct RecentRecording: Identifiable, Equatable {
         self.suggestedFolderId = dto.suggestedFolderId
         self.calendarEventTitle = dto.calendarEventTitle
         self.noSpeech = dto.noSpeech ?? false
+        self.actionsToReview = max(0, dto.actionsToReview ?? 0)
         self.versionCount = max(1, dto.versionCount ?? 1)
         self.versionNumber = max(1, dto.versionNumber ?? 1)
     }

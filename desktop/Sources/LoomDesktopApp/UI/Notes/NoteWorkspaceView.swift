@@ -183,6 +183,7 @@ struct NoteWorkspaceView: View {
     @State private var reviewActionItems: [EnhanceActionItemDTO] = []
     @State private var transcriptDrawerOpen = false
     @StateObject private var partner = PartnerFeedModel()
+    @StateObject private var actionReview = ActionReviewModel()
     @State private var showPartnerPanel = false
     /// Whether the transcript's end is more than a screen's slack below
     /// the viewport, so a reader who scrolled up isn't yanked back by
@@ -361,7 +362,9 @@ struct NoteWorkspaceView: View {
                                 .transition(.opacity)
                         }
                         bodyEditor
-                        if !isRecording && !reviewActionItems.isEmpty {
+                        if !isRecording && actionReview.isActive {
+                            ActionReviewPanel(model: actionReview) { openReviewNoteAt(timestampSec: $0) }
+                        } else if !isRecording && !reviewActionItems.isEmpty {
                             actionItemsPanel
                         }
                         // Attachments belong to the note's document flow. Keeping
@@ -504,6 +507,11 @@ struct NoteWorkspaceView: View {
         .task(id: partnerMediaId) {
             partner.follow(mediaId: partnerMediaId, live: isRecording, backend: viewModel.backendClient)
         }
+        // Reloads when the notes pipeline delivers a new list.
+        .task(id: "\(partnerMediaId ?? "")-\(isRecording)-\(reviewActionItems.count)") {
+            await actionReview.load(mediaId: isRecording ? nil : partnerMediaId, backend: viewModel.backendClient)
+        }
+        .onChange(of: actionReview.changeCount) { _, _ in viewModel.recentRecordings.refresh() }
         .onDisappear { partner.stop() }
         .onDisappear {
             reviewAutosaveTask?.cancel()

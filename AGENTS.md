@@ -304,11 +304,12 @@ Spec: [`docs/superpowers/specs/2026-12-10-live-call-partner-design.md`](docs/sup
 
 Spec and Ian's decisions: [`docs/superpowers/specs/2026-12-10-action-item-review-design.md`](docs/superpowers/specs/2026-12-10-action-item-review-design.md). Migration `0042_action_item_rows.sql`.
 
-- **Two stores on purpose.** `ai_outputs.action_items` is still the pipeline's raw list and still what the desktop, web note page, share page, exports and MCP `loomola_action_items` read. `action_items` rows (audio notes only) are the reviewable copy; nothing reads them yet except the new API. Moving the readers is phase 2.
+- **Two stores on purpose.** `ai_outputs.action_items` is still the pipeline's raw list and still what the web note page, share page, exports and MCP `loomola_action_items` read. `action_items` rows (audio notes only, created from the next notes run after the migration) are the reviewable copy, read by the new API and the desktop review panel.
 - **Decisions win.** `updateActionItems` calls `syncGeneratedActionItems`, which applies `mergeGenerated` (`src/lib/action-items/merge.ts`, pure, tested): only rows that are still `origin = ai`, `state = suggested` and never edited are replaced; a rejected or kept row's text is never re-added; a finalised meeting is not touched. Delete is a stored rejection for the same reason.
 - **Finalise.** `media_objects.actions_finalized_at`; `POST /api/notes/:id/action-items/finalize` rejects whatever is still suggested, `/reopen` clears it. Edits return 409 `finalized` until reopened. `GET` shows approved rows only once finalised.
 - **No task system in here.** Rows carry `external_ref` / `external_url` for whatever creates a task downstream; Loomola must not learn which system that is (Ian: it may change).
-- **Not built:** the review UI, the classifier (`kind`, assignee, `is_mine` stay null), MCP fields and write-back, the sync cut-over.
+- **Desktop review (phase 2, same day).** `UI/Notes/ActionItemReview.swift`: `ActionReviewModel` + `ActionReviewPanel` replace the read-only list on a finished audio note when the note has rows (`isActive`); a note with none (every meeting from before the migration, which copies nothing in) keeps the old list. Tick to approve, click the text to edit, x to delete (a stored rejection), type to add, then Finalise; Reopen unlocks. `ActionReviewSummary` (pure, tested) decides the wording and whether the bulk button is "Approve mine" (once any row has `is_mine`) or "Approve all". The home list shows "n to review" from `actionsToReview` on the recent DTO.
+- **Not built:** the classifier (`kind`, assignee, `is_mine` stay null, so the bulk button is "Approve all" for now), web review, share page and exports reading the rows, MCP fields and write-back, the sync cut-over. **Not verified:** migration 0042 and the endpoints against a real database, and the panel on screen.
 
 ## Out-of-Stage-1 Scope (deferred, separate spec when picked up)
 

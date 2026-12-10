@@ -1,0 +1,45 @@
+import XCTest
+@testable import LoomDesktopApp
+
+final class ActionReviewSummaryTests: XCTestCase {
+    private func item(_ id: String, _ state: String, mine: Bool? = nil) -> ActionReviewItem {
+        .init(id: id, text: "Do \(id)", timestampSec: nil, origin: "ai", state: state, isMine: mine, assigneeLabel: nil, externalRef: nil, externalUrl: nil)
+    }
+
+    func testOffersApproveAllWhenNobodyIsAttributed() {
+        let s = ActionReviewSummary(finalized: false, items: [item("a", "suggested"), item("b", "approved"), item("c", "suggested")])
+        XCTAssertEqual(s.bulkTitle, "Approve all (2)")
+        XCTAssertEqual(s.bulkIds, ["a", "c"])
+        XCTAssertEqual(s.headline, "2 to review")
+        XCTAssertEqual(s.finaliseTitle, "Finalise (1)")
+    }
+
+    func testOffersApproveMineOnceItemsAreAttributed() {
+        let s = ActionReviewSummary(finalized: false, items: [item("a", "suggested", mine: true), item("b", "suggested", mine: false)])
+        XCTAssertEqual(s.bulkTitle, "Approve mine (1)")
+        XCTAssertEqual(s.bulkIds, ["a"])
+    }
+
+    func testNoBulkButtonWhenNoneOfTheSuggestionsAreMine() {
+        XCTAssertNil(ActionReviewSummary(finalized: false, items: [item("b", "suggested", mine: false)]).bulkTitle)
+    }
+
+    func testFinaliseSaysWhenNothingWillBeKept() {
+        let s = ActionReviewSummary(finalized: false, items: [item("a", "suggested")])
+        XCTAssertEqual(s.finaliseTitle, "Finalise with none")
+    }
+
+    func testFinalisedListIsLocked() {
+        let s = ActionReviewSummary(finalized: true, items: [item("a", "approved")])
+        XCTAssertEqual(s.headline, "1 action, finalised")
+        XCTAssertEqual(s.waiting, 0)
+        XCTAssertNil(s.bulkTitle)
+    }
+
+    func testDecodesTheServerShape() throws {
+        let json = #"{"finalizedAt":null,"toReview":1,"items":[{"id":"i1","text":"Send the cut","timestampSec":93.5,"origin":"ai","state":"suggested","kind":null,"assigneePersonId":null,"assigneeLabel":null,"isMine":null,"project":null,"dueOn":null,"edited":false,"externalRef":null,"externalUrl":null}]}"#
+        let decoded = try JSONDecoder().decode(ActionReviewResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.items.first?.text, "Send the cut")
+        XCTAssertEqual(ActionReviewPanel.clock(93.5), "1:33")
+    }
+}

@@ -84,6 +84,9 @@ struct RecentNoteRow: View {
                         if recording.noSpeech {
                             NoSpeechChip()
                         }
+                        if recording.actionsToReview > 0 {
+                            ActionsToReviewChip(count: recording.actionsToReview)
+                        }
                         if recording.versionCount > 1 {
                             VersionChip(number: recording.versionNumber, count: recording.versionCount)
                         }

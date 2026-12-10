@@ -69,6 +69,7 @@ export async function GET(request: Request) {
     calendarEventStartedAt: r.calendarEventStartedAt?.toISOString() ?? null,
     attendees: r.attendees,
     noSpeech: r.noSpeech,
+    actionsToReview: r.actionsToReview,
     versionCount: r.versionCount,
     versionNumber: r.versionNumber,
     reviewStatus: r.reviewStatus,
