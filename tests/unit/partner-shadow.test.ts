@@ -135,3 +135,14 @@ describe("toEvents", () => {
     expect(rows[0]).toMatchObject({ lane: "facts", title: "Newest weekly folder", detail: question.description, sourceLabel: "mail" });
   });
 });
+
+// @ts-expect-error plain .mjs script, no types
+import { mergeTurns } from "../../scripts/partner-shadow.mjs";
+
+describe("mergeTurns", () => {
+  const l = (seq: number, speaker: number, startSec: number, text: string) => ({ seq, source: "system", speaker, startSec, endSec: startSec + 1, text });
+  it("joins one speaker's fragments and keeps the first line number", () => {
+    const turns = mergeTurns([l(1, 2, 0, "So I will"), l(2, 2, 1.5, "add that."), l(3, 0, 3, "Cool."), l(4, 2, 20, "Next.")]);
+    expect(turns.map((t: { seq: number; text: string }) => [t.seq, t.text])).toEqual([[1, "So I will add that."], [3, "Cool."], [4, "Next."]]);
+  });
+});

@@ -4,7 +4,7 @@
 // notes pipeline recorded after the call (that note's action items).
 //
 //   node scripts/partner-replay.mjs --playbook <file.json> --call <export.json> --out <result.json>
-//        [--feed-delay 8] [--no-grade]
+//        [--feed-delay 8] [--until <sec>] [--no-grade]
 //
 // <export.json> comes from scripts/partner-replay-export.mjs. Time is
 // simulated (a tick every playbook.tickSeconds of call time), so an hour-long
@@ -107,6 +107,10 @@ async function main() {
   const playbook = JSON.parse(readFileSync(flag("--playbook"), "utf8"));
   const call = JSON.parse(readFileSync(flag("--call"), "utf8"));
   const feedDelay = Number(flag("--feed-delay", 8));
+  // --until <sec>: replay only the start of a long call (answer key cut to match).
+  const until = Number(flag("--until", Infinity));
+  call.lines = call.lines.filter((line) => line.endSec <= until);
+  call.actionItems = call.actionItems.filter((item) => (item.timestamp_sec ?? 0) <= until - 30);
   const tick = playbook.tickSeconds ?? 30;
   const state = newState();
   const noticed = [];
@@ -128,7 +132,10 @@ async function main() {
       modelMs.push(result.modelMs);
       for (const intent of result.intents) {
         if (intent.verdict === "accepted") {
-          const evidence = (intent.evidenceSeqs ?? []).map((seq) => bySeq.get(seq)?.text).filter(Boolean).join(" … ");
+          // The cited row was a merged turn: give the grader that line and the few after it.
+          const evidence = (intent.evidenceSeqs ?? [])
+            .map((seq) => [0, 1, 2, 3].map((n) => bySeq.get(seq + n)?.text).filter(Boolean).join(" "))
+            .filter(Boolean).join(" … ");
           // On screen once the check that found it has finished.
           noticed.push({ ...intent, evidence, atSec: Math.round(now + result.modelMs / 1000) });
         } else if (intent.verdict === "rejected") rejected[intent.reason] = (rejected[intent.reason] ?? 0) + 1;
