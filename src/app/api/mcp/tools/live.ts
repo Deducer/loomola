@@ -122,6 +122,10 @@ export function registerLiveTools(server: McpServer): void {
         recording: z.string().min(1),
         playbook: z.string().min(1).max(80),
         lastSeq: z.number().int().min(0).default(0),
+        declined: z
+          .boolean()
+          .default(false)
+          .describe("true: this call is outside the playbook and will not be followed. The app says so instead of waiting. Ignored once a watcher is following the call."),
         events: z
           .array(
             z.object({
@@ -152,7 +156,8 @@ export function registerLiveTools(server: McpServer): void {
         ownerId,
         playbook: input.playbook,
         lastSeq: input.lastSeq,
-        events: input.events,
+        events: input.declined ? [] : input.events,
+        declined: input.declined,
       });
       return jsonContent({ ok: true, ...result });
     }

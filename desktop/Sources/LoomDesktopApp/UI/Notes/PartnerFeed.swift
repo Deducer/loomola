@@ -7,6 +7,8 @@ struct PartnerFeedResponse: Decodable, Equatable, Sendable {
         let lastSeq: Int
         let startedAt: String
         let lastSeenAt: String
+        /// The watcher saw this call and it is outside its playbook. Absent on older servers.
+        var declined: Bool? = nil
     }
 
     struct Event: Decodable, Equatable, Identifiable, Sendable {
@@ -51,6 +53,8 @@ enum PartnerStatus: Equatable {
     case quiet(secondsAgo: Int)
     /// A finished note the partner followed.
     case finished
+    /// Recording, and the partner said it is not following this call.
+    case notFollowing
 
     /// The watcher checks every 30 s; two missed checks means something is wrong.
     static let staleAfter: TimeInterval = 75
@@ -59,6 +63,9 @@ enum PartnerStatus: Equatable {
         guard let feed, let session = feed.session else {
             if isRecording && waiting { return .connecting }
             return (feed?.events.isEmpty ?? true) ? .absent : .finished
+        }
+        if session.declined == true {
+            return isRecording ? .notFollowing : .absent
         }
         guard isRecording else { return .finished }
         let parser = ISO8601DateFormatter()
@@ -73,7 +80,7 @@ enum PartnerStatus: Equatable {
     /// Keep asking after Stop while the partner is still working: it runs
     /// a little behind the call and its last items land after the recording ends.
     static func partnerStillActive(_ feed: PartnerFeedResponse?) -> Bool {
-        guard let feed, let session = feed.session else { return false }
+        guard let feed, let session = feed.session, session.declined != true else { return false }
         let parser = ISO8601DateFormatter()
         parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         guard let now = parser.date(from: feed.now), let seen = parser.date(from: session.lastSeenAt) else { return false }
@@ -179,6 +186,7 @@ struct PartnerPill: View {
         switch status {
         case .absent, .finished: return name
         case .connecting: return "\(name) connecting"
+        case .notFollowing: return "\(name) not on this call"
         case .listening: return "\(name) listening"
         case .quiet: return "\(name) quiet"
         }
@@ -189,7 +197,7 @@ struct PartnerPill: View {
         case .listening: return DSColor.State.success
         case .connecting: return DSColor.Accent.primary
         case .quiet: return DSColor.State.warning
-        case .absent, .finished: return DSColor.Text.tertiary
+        case .absent, .finished, .notFollowing: return DSColor.Text.tertiary
         }
     }
 
@@ -199,6 +207,7 @@ struct PartnerPill: View {
         case .quiet(let ago): return "\(name) has not checked in for \(ago) s."
         case .finished: return "What \(name) noticed on this call."
         case .connecting: return "Captions are going to \(name). It checks in within a few seconds once it picks up this call."
+        case .notFollowing: return "\(name) only joins the calls in its playbook. This one isn't one of them."
         case .absent: return "No call partner on this note."
         }
     }
@@ -247,6 +256,7 @@ struct PartnerPanel: View {
         case .quiet(let ago): return "Quiet for \(ago) s. \(name) may have stopped."
         case .finished: return "From this call."
         case .connecting: return "Waiting for \(name) to pick up this call."
+        case .notFollowing: return "\(name) only joins the calls in its playbook, and this isn't one of them. Linking the note to a matching calendar event brings it in."
         case .absent: return "No call partner on this note."
         }
     }

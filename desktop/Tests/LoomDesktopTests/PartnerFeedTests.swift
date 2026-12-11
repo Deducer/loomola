@@ -73,4 +73,20 @@ final class PartnerNameTests: XCTestCase {
         XCTAssertEqual(PartnerName.resolve("  Athena "), "Athena")
         XCTAssertEqual(PartnerName.resolve(String(repeating: "a", count: 40)).count, PartnerName.maxLength)
     }
+
+    func testDeclinedCallSaysNotFollowingWhileRecordingAndHidesAfter() {
+        let now = "2027-01-15T08:00:00.000Z"
+        let session = PartnerFeedResponse.Session(playbook: "team", lastSeq: 0, startedAt: now, lastSeenAt: now, declined: true)
+        let declined = PartnerFeedResponse(now: now, session: session, events: [])
+        XCTAssertEqual(PartnerStatus.evaluate(feed: declined, isRecording: true, waiting: true), .notFollowing)
+        XCTAssertEqual(PartnerStatus.evaluate(feed: declined, isRecording: false), .absent)
+        XCTAssertFalse(PartnerStatus.partnerStillActive(declined))
+    }
+
+    func testDeclinedDecodesAndIsOptional() throws {
+        let json = #"{"now":"2027-01-15T08:00:00.000Z","session":{"playbook":"t","lastSeq":0,"startedAt":"2027-01-15T08:00:00.000Z","lastSeenAt":"2027-01-15T08:00:00.000Z","declined":true},"events":[]}"#
+        let decoded = try JSONDecoder().decode(PartnerFeedResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.session?.declined, true)
+        XCTAssertEqual(PartnerStatus.evaluate(feed: decoded, isRecording: true), .notFollowing)
+    }
 }

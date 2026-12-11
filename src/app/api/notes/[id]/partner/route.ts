@@ -31,6 +31,7 @@ export async function GET(
         ? {
             playbook: session.playbook,
             lastSeq: session.lastSeq,
+            declined: session.declined,
             startedAt: session.startedAt.toISOString(),
             lastSeenAt: session.lastSeenAt.toISOString(),
           }

@@ -21,7 +21,21 @@ export async function recordPartnerTick(params: {
   playbook: string;
   lastSeq: number;
   events: PartnerEventInput[];
+  /** "Saw this call, not following it." Never overrides a watcher that is following it. */
+  declined?: boolean;
 }): Promise<{ events: number }> {
+  if (params.declined) {
+    await db
+      .insert(partnerSessions)
+      .values({
+        mediaObjectId: params.mediaObjectId,
+        ownerId: params.ownerId,
+        playbook: params.playbook,
+        declined: true,
+      })
+      .onConflictDoNothing({ target: partnerSessions.mediaObjectId });
+    return { events: 0 };
+  }
   return db.transaction(async (tx) => {
     await tx
       .insert(partnerSessions)
@@ -33,7 +47,7 @@ export async function recordPartnerTick(params: {
       })
       .onConflictDoUpdate({
         target: partnerSessions.mediaObjectId,
-        set: { playbook: params.playbook, lastSeq: params.lastSeq, lastSeenAt: sql`now()` },
+        set: { playbook: params.playbook, lastSeq: params.lastSeq, declined: false, lastSeenAt: sql`now()` },
       });
     for (const event of params.events) {
       const values = {

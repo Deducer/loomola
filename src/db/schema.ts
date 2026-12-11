@@ -520,6 +520,8 @@ export const partnerSessions = pgTable("partner_sessions", {
   ownerId: uuid("owner_id").notNull(),
   playbook: text("playbook").notNull(),
   lastSeq: bigint("last_seq", { mode: "number" }).notNull().default(0),
+  // The watcher saw this call and it is outside its playbook.
+  declined: boolean("declined").notNull().default(false),
   startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).defaultNow().notNull(),
 });

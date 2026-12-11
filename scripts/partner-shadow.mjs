@@ -284,10 +284,21 @@ export async function toEvents(verdicts, playbook, state, find = research) {
 /** How often new calls are looked for. */
 const DISCOVER_SECONDS = 5;
 
+/** Calls already told "not following", so each gets one post, not one per discovery pass. */
+const declined = new Set();
+
 async function tick(playbook, states, log, post = false) {
   const { sessions } = await loomola("loomola_live_sessions", { withinSeconds: 180 });
   for (const session of sessions ?? []) {
-    if (!matchesPlaybook(session, playbook)) continue;
+    if (!matchesPlaybook(session, playbook)) {
+      // Tell the app at once, so it says "not on this call" instead of "connecting".
+      // If the call is later linked to a matching event, the normal check-in below clears it.
+      if (post && !states.has(session.id) && !declined.has(session.id)) {
+        declined.add(session.id);
+        await loomola("loomola_partner_post", { recording: session.id, playbook: playbook.name, declined: true }).catch(() => declined.delete(session.id));
+      }
+      continue;
+    }
     const state = states.get(session.id) ?? newState();
     if (!states.has(session.id)) {
       states.set(session.id, state);
