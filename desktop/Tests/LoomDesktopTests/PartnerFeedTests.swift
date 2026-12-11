@@ -62,3 +62,15 @@ final class PartnerFeedTests: XCTestCase {
         XCTAssertFalse(PartnerStatus.partnerStillActive(feed(seenSecondsAgo: nil)))
     }
 }
+
+final class PartnerNameTests: XCTestCase {
+    func testFallsBackToPartnerWhenEmpty() {
+        XCTAssertEqual(PartnerName.resolve(nil), "Partner")
+        XCTAssertEqual(PartnerName.resolve("   "), "Partner")
+    }
+
+    func testTrimsAndCapsTheName() {
+        XCTAssertEqual(PartnerName.resolve("  Athena "), "Athena")
+        XCTAssertEqual(PartnerName.resolve(String(repeating: "a", count: 40)).count, PartnerName.maxLength)
+    }
+}

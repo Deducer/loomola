@@ -183,6 +183,7 @@ struct NoteWorkspaceView: View {
     @State private var reviewActionItems: [EnhanceActionItemDTO] = []
     @State private var transcriptDrawerOpen = false
     @StateObject private var partner = PartnerFeedModel()
+    @AppStorage(PartnerName.defaultsKey) private var partnerNameSetting = ""
     @StateObject private var actionReview = ActionReviewModel()
     @State private var showPartnerPanel = false
     /// Whether the transcript's end is more than a screen's slack below
@@ -1055,9 +1056,10 @@ struct NoteWorkspaceView: View {
     private var partnerPill: some View {
         let status = PartnerStatus.evaluate(feed: partner.feed, isRecording: isRecording, waiting: partner.waiting)
         if status != .absent {
-            PartnerPill(status: status, count: partner.openCount) { showPartnerPanel.toggle() }
+            let name = PartnerName.resolve(partnerNameSetting)
+            PartnerPill(name: name, status: status, count: partner.openCount) { showPartnerPanel.toggle() }
                 .popover(isPresented: $showPartnerPanel, arrowEdge: .bottom) {
-                    PartnerPanel(status: status, events: partner.feed?.events ?? [])
+                    PartnerPanel(name: name, status: status, events: partner.feed?.events ?? [])
                 }
         }
     }

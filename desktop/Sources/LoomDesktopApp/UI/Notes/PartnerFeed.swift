@@ -26,6 +26,19 @@ struct PartnerFeedResponse: Decodable, Equatable, Sendable {
     let events: [Event]
 }
 
+/// What the call partner is called in the app. Settings → "Call partner name";
+/// stored per Mac. Everyone else sees the default.
+enum PartnerName {
+    static let defaultsKey = "loomola.partnerName"
+    static let fallback = "Partner"
+    static let maxLength = 24
+
+    static func resolve(_ stored: String?) -> String {
+        let trimmed = (stored ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? fallback : String(trimmed.prefix(maxLength))
+    }
+}
+
 /// What the header pill says. Pure, so it is tested without a server.
 enum PartnerStatus: Equatable {
     /// No partner has checked in on this note.
@@ -132,6 +145,7 @@ final class PartnerFeedModel: ObservableObject {
 /// Header pill: a dot that shows the partner is listening, and how many
 /// things it has for you. Click for the panel.
 struct PartnerPill: View {
+    let name: String
     let status: PartnerStatus
     let count: Int
     let action: () -> Void
@@ -163,10 +177,10 @@ struct PartnerPill: View {
 
     private var label: String {
         switch status {
-        case .absent, .finished: return "Partner"
-        case .connecting: return "Partner connecting"
-        case .listening: return "Partner listening"
-        case .quiet: return "Partner quiet"
+        case .absent, .finished: return name
+        case .connecting: return "\(name) connecting"
+        case .listening: return "\(name) listening"
+        case .quiet: return "\(name) quiet"
         }
     }
 
@@ -181,10 +195,10 @@ struct PartnerPill: View {
 
     private var help: String {
         switch status {
-        case .listening(let ago): return "The call partner last checked this call \(ago) s ago."
-        case .quiet(let ago): return "The call partner has not checked in for \(ago) s."
-        case .finished: return "What the call partner noticed on this call."
-        case .connecting: return "Captions are going to the call partner. It checks in within a few seconds once it picks up this call."
+        case .listening(let ago): return "\(name) last checked this call \(ago) s ago."
+        case .quiet(let ago): return "\(name) has not checked in for \(ago) s."
+        case .finished: return "What \(name) noticed on this call."
+        case .connecting: return "Captions are going to \(name). It checks in within a few seconds once it picks up this call."
         case .absent: return "No call partner on this note."
         }
     }
@@ -193,6 +207,7 @@ struct PartnerPill: View {
 /// The panel behind the pill. Text comes from a model reading a call, so it
 /// is shown as plain text and links open only when they are http(s).
 struct PartnerPanel: View {
+    let name: String
     let status: PartnerStatus
     let events: [PartnerFeedResponse.Event]
 
@@ -229,9 +244,9 @@ struct PartnerPanel: View {
     private var headline: String {
         switch status {
         case .listening(let ago): return "Listening. Last check \(ago) s ago."
-        case .quiet(let ago): return "Quiet for \(ago) s. The partner may have stopped."
+        case .quiet(let ago): return "Quiet for \(ago) s. \(name) may have stopped."
         case .finished: return "From this call."
-        case .connecting: return "Waiting for the call partner to pick up this call."
+        case .connecting: return "Waiting for \(name) to pick up this call."
         case .absent: return "No call partner on this note."
         }
     }

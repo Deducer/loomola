@@ -27,6 +27,7 @@ struct SettingsSheet: View {
     @State private var permissionStatus: PermissionStatus = PermissionChecker.currentStatus()
     @State private var diagnosticsExpanded = false
     @State private var tab: SettingsTab = .general
+    @AppStorage(PartnerName.defaultsKey) private var partnerName = ""
     @State private var preferences = UserPreferencesDTO.defaults
     @State private var preferencesStatus: String?
     @State private var orphanPendingDiscard: OrphanedRecording?
@@ -280,6 +281,26 @@ struct SettingsSheet: View {
                         }
                     )
                 )
+                if viewModel.liveCaptionFeedEnabled {
+                    HStack(spacing: DSSpacing.md) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Call partner name")
+                                .font(DSFont.Body.lg())
+                                .foregroundStyle(DSColor.Text.primary)
+                            Text("What the agent following your calls is called in a note, e.g. \"\(PartnerName.resolve(partnerName)) listening\". Leave empty for \"\(PartnerName.fallback)\".")
+                                .font(DSFont.Body.sm())
+                                .foregroundStyle(DSColor.Text.secondary)
+                                .lineLimit(2)
+                        }
+                        Spacer()
+                        TextField(PartnerName.fallback, text: $partnerName)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 160)
+                            .onChange(of: partnerName) { _, value in
+                                if value.count > PartnerName.maxLength { partnerName = String(value.prefix(PartnerName.maxLength)) }
+                            }
+                    }
+                }
                 settingsToggleRow(
                     title: "Calendar attendees",
                     subtitle: calendarAttendeesSubtitle,
