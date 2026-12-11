@@ -68,6 +68,15 @@ final class MarkdownDisplayNormalizerTests: XCTestCase {
         XCTAssertTrue(normalized.contains("# Summary\nThe venue is not confirmed."))
         XCTAssertTrue(normalized.contains("The venue is not confirmed.\n\nThe team needs the address."))
         XCTAssertTrue(normalized.contains("## Next steps\n- Text Vivek"))
+        XCTAssertTrue(normalized.contains("The team needs the address.\n## Next steps"))
         XCTAssertFalse(normalized.contains("\n\n\n"))
+    }
+
+    func testOneGapBetweenSectionsOfGeneratedNotes() {
+        let markdown = "# Untitled note\n\n## Summary\nShort recording.\n\n## Decisions\n- Drop the storm shot.\n\n## Action items\n- Send the cut."
+        XCTAssertEqual(
+            MarkdownDisplayNormalizer.normalizeGeneratedNotes(markdown),
+            "# Untitled note\n## Summary\nShort recording.\n## Decisions\n- Drop the storm shot.\n## Action items\n- Send the cut."
+        )
     }
 }

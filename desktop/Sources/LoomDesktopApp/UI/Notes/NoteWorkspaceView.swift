@@ -505,7 +505,12 @@ struct NoteWorkspaceView: View {
         )
         .onAppear { handleAppear() }
         .task(id: partnerMediaId) {
-            partner.follow(mediaId: partnerMediaId, live: isRecording, backend: viewModel.backendClient)
+            partner.follow(
+                mediaId: partnerMediaId,
+                live: isRecording,
+                captionsOn: viewModel.liveCaptionFeedEnabled && viewModel.liveTranscriptionEnabled,
+                backend: viewModel.backendClient
+            )
         }
         // Reloads when the notes pipeline delivers a new list.
         .task(id: "\(partnerMediaId ?? "")-\(isRecording)-\(reviewActionItems.count)") {
@@ -1048,7 +1053,7 @@ struct NoteWorkspaceView: View {
     /// Shown only once a call partner has checked in on this note.
     @ViewBuilder
     private var partnerPill: some View {
-        let status = PartnerStatus.evaluate(feed: partner.feed, isRecording: isRecording)
+        let status = PartnerStatus.evaluate(feed: partner.feed, isRecording: isRecording, waiting: partner.waiting)
         if status != .absent {
             PartnerPill(status: status, count: partner.openCount) { showPartnerPanel.toggle() }
                 .popover(isPresented: $showPartnerPanel, arrowEdge: .bottom) {

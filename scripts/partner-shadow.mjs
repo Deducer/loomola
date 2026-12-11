@@ -162,6 +162,11 @@ ${(state.notesBody ?? "").slice(-1500) || "(none)"}
 }
 
 async function loomola(tool, args) {
+  // Read the token from Doppler once, not on every call (calls now run every few seconds).
+  if (!process.env.LOOMOLA_MCP_TOKEN && !process.env.MCP_TOKEN) {
+    const { stdout: token } = await run("doppler", ["secrets", "get", "MCP_TOKEN", "--plain", "--project", "dissonance-cloud", "--config", "prd_loom"]);
+    if (token.trim()) process.env.LOOMOLA_MCP_TOKEN = token.trim();
+  }
   const { stdout } = await run("node", [resolve(HERE, "loomola.mjs"), "call", tool, JSON.stringify(args)], {
     maxBuffer: 16 * 1024 * 1024,
   });
@@ -276,6 +281,9 @@ export async function toEvents(verdicts, playbook, state, find = research) {
   return events;
 }
 
+/** How often new calls are looked for. */
+const DISCOVER_SECONDS = 5;
+
 async function tick(playbook, states, log, post = false) {
   const { sessions } = await loomola("loomola_live_sessions", { withinSeconds: 180 });
   for (const session of sessions ?? []) {
@@ -284,7 +292,12 @@ async function tick(playbook, states, log, post = false) {
     if (!states.has(session.id)) {
       states.set(session.id, state);
       log({ event: "session_started", session: session.id, title: session.calendarEventTitle ?? session.title });
+      // Check in at once so the app shows the partner within seconds, not after the first model call.
+      if (post) await loomola("loomola_partner_post", { recording: session.id, playbook: playbook.name, lastSeq: 0, events: [] }).catch(() => {});
     }
+    // Sessions are looked for every few seconds; each one is read and checked every tickSeconds.
+    if (Date.now() - (state.lastCheckMs ?? 0) < (playbook.tickSeconds ?? 30) * 1000) continue;
+    state.lastCheckMs = Date.now();
     const feed = await loomola("loomola_live_feed", {
       recording: session.id, sinceSeq: state.nextSeq, sinceScreenshotMs: state.nextScreenshotMs,
     });
@@ -349,7 +362,7 @@ async function main() {
       log({ event: "error", message: String(error.message ?? error).slice(0, 500) });
     }
     if (args.includes("--once")) return;
-    await new Promise((done) => setTimeout(done, (playbook.tickSeconds ?? 30) * 1000));
+    await new Promise((done) => setTimeout(done, DISCOVER_SECONDS * 1000));
   }
 }
 

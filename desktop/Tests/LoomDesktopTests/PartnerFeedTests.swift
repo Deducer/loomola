@@ -49,4 +49,16 @@ final class PartnerFeedTests: XCTestCase {
         XCTAssertEqual(lanes.map(\.title), ["Heard", "Ideas"])
         XCTAssertEqual(lanes.first?.events.count, 2)
     }
+
+    func testConnectingWhileWaitingForTheFirstCheckIn() {
+        XCTAssertEqual(PartnerStatus.evaluate(feed: feed(seenSecondsAgo: nil), isRecording: true, waiting: true), .connecting)
+        XCTAssertEqual(PartnerStatus.evaluate(feed: nil, isRecording: true, waiting: true), .connecting)
+        XCTAssertEqual(PartnerStatus.evaluate(feed: feed(seenSecondsAgo: nil), isRecording: false, waiting: true), .absent)
+    }
+
+    func testKeepsAskingAfterStopOnlyWhileThePartnerIsCheckingIn() {
+        XCTAssertTrue(PartnerStatus.partnerStillActive(feed(seenSecondsAgo: 20)))
+        XCTAssertFalse(PartnerStatus.partnerStillActive(feed(seenSecondsAgo: 200)))
+        XCTAssertFalse(PartnerStatus.partnerStillActive(feed(seenSecondsAgo: nil)))
+    }
 }

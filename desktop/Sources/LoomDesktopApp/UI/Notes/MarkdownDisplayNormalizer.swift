@@ -17,7 +17,14 @@ enum MarkdownDisplayNormalizer {
             with: "$1\n",
             options: .regularExpression
         )
-        return headingGapsCollapsed.replacingOccurrences(
+        // A heading already has space above it (paragraphSpacingBefore), so
+        // a blank line before it showed as a double gap between sections.
+        let gapsBeforeHeadingsCollapsed = headingGapsCollapsed.replacingOccurrences(
+            of: #"\n(?:[ \t]*\n)+(?=#{1,3}\s)"#,
+            with: "\n",
+            options: .regularExpression
+        )
+        return gapsBeforeHeadingsCollapsed.replacingOccurrences(
             of: #"\n{3,}"#,
             with: "\n\n",
             options: .regularExpression

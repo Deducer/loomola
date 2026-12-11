@@ -30,6 +30,8 @@ struct PartnerFeedResponse: Decodable, Equatable, Sendable {
 enum PartnerStatus: Equatable {
     /// No partner has checked in on this note.
     case absent
+    /// Recording with captions going to agents, waiting for the first check-in.
+    case connecting
     /// Checked in within the last `staleAfter` seconds.
     case listening(secondsAgo: Int)
     /// Recording, but the partner has gone quiet.
@@ -40,8 +42,9 @@ enum PartnerStatus: Equatable {
     /// The watcher checks every 30 s; two missed checks means something is wrong.
     static let staleAfter: TimeInterval = 75
 
-    static func evaluate(feed: PartnerFeedResponse?, isRecording: Bool) -> PartnerStatus {
+    static func evaluate(feed: PartnerFeedResponse?, isRecording: Bool, waiting: Bool = false) -> PartnerStatus {
         guard let feed, let session = feed.session else {
+            if isRecording && waiting { return .connecting }
             return (feed?.events.isEmpty ?? true) ? .absent : .finished
         }
         guard isRecording else { return .finished }
@@ -52,6 +55,16 @@ enum PartnerStatus: Equatable {
         }
         let ago = max(0, Int(now.timeIntervalSince(seen).rounded()))
         return TimeInterval(ago) <= staleAfter ? .listening(secondsAgo: ago) : .quiet(secondsAgo: ago)
+    }
+
+    /// Keep asking after Stop while the partner is still working: it runs
+    /// a little behind the call and its last items land after the recording ends.
+    static func partnerStillActive(_ feed: PartnerFeedResponse?) -> Bool {
+        guard let feed, let session = feed.session else { return false }
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let now = parser.date(from: feed.now), let seen = parser.date(from: session.lastSeenAt) else { return false }
+        return now.timeIntervalSince(seen) <= staleAfter
     }
 }
 
@@ -72,26 +85,38 @@ struct PartnerLane: Identifiable, Equatable {
 @MainActor
 final class PartnerFeedModel: ObservableObject {
     static let pollInterval: TimeInterval = 5
+    /// How long "connecting" shows before giving up: the watcher looks for new calls every 5 s.
+    static let connectTimeout: TimeInterval = 90
 
     @Published private(set) var feed: PartnerFeedResponse?
+    /// Recording with captions on, no check-in yet, and not timed out.
+    @Published private(set) var waiting = false
     private var task: Task<Void, Never>?
     private var followedId: String?
 
     var openCount: Int { feed?.events.filter { $0.status == "open" }.count ?? 0 }
 
-    /// Polls while `live`; loads once otherwise. A 404 (feature off) ends it.
-    func follow(mediaId: String?, live: Bool, backend: BackendClient?) {
+    /// Polls while `live`, and after that for as long as the partner is
+    /// still checking in. A 404 (feature off) ends it.
+    func follow(mediaId: String?, live: Bool, captionsOn: Bool = false, backend: BackendClient?) {
         guard followedId != mediaId || task == nil else { return }
         task?.cancel()
         followedId = mediaId
         feed = nil
-        guard let mediaId, let backend else { return }
+        waiting = live && captionsOn
+        guard let mediaId, let backend else { waiting = false; return }
+        let started = Date()
         task = Task { [weak self] in
             while !Task.isCancelled {
-                guard let latest = try? await backend.getPartnerFeed(mediaId: mediaId) else { return }
+                guard let latest = try? await backend.getPartnerFeed(mediaId: mediaId) else {
+                    self?.waiting = false
+                    return
+                }
                 guard let self, !Task.isCancelled else { return }
                 if self.feed != latest { self.feed = latest }
-                guard live else { return }
+                let stillWaiting = self.waiting && latest.session == nil && Date().timeIntervalSince(started) < Self.connectTimeout
+                if self.waiting != stillWaiting { self.waiting = stillWaiting }
+                guard live || stillWaiting || PartnerStatus.partnerStillActive(latest) else { return }
                 try? await Task.sleep(nanoseconds: UInt64(Self.pollInterval * 1_000_000_000))
             }
         }
@@ -139,6 +164,7 @@ struct PartnerPill: View {
     private var label: String {
         switch status {
         case .absent, .finished: return "Partner"
+        case .connecting: return "Partner connecting"
         case .listening: return "Partner listening"
         case .quiet: return "Partner quiet"
         }
@@ -147,6 +173,7 @@ struct PartnerPill: View {
     private var dotColor: Color {
         switch status {
         case .listening: return DSColor.State.success
+        case .connecting: return DSColor.Accent.primary
         case .quiet: return DSColor.State.warning
         case .absent, .finished: return DSColor.Text.tertiary
         }
@@ -157,6 +184,7 @@ struct PartnerPill: View {
         case .listening(let ago): return "The call partner last checked this call \(ago) s ago."
         case .quiet(let ago): return "The call partner has not checked in for \(ago) s."
         case .finished: return "What the call partner noticed on this call."
+        case .connecting: return "Captions are going to the call partner. It checks in within a few seconds once it picks up this call."
         case .absent: return "No call partner on this note."
         }
     }
@@ -203,6 +231,7 @@ struct PartnerPanel: View {
         case .listening(let ago): return "Listening. Last check \(ago) s ago."
         case .quiet(let ago): return "Quiet for \(ago) s. The partner may have stopped."
         case .finished: return "From this call."
+        case .connecting: return "Waiting for the call partner to pick up this call."
         case .absent: return "No call partner on this note."
         }
     }
