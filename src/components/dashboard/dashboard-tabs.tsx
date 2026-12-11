@@ -11,7 +11,7 @@ export function DashboardTabs({
   params: URLSearchParams;
 }) {
   const tabs = [
-    { key: "recordings" as const, label: "Recordings", icon: Video },
+    { key: "recordings" as const, label: "Videos", icon: Video },
     { key: "notes" as const, label: "Notes", icon: FileText },
   ];
 

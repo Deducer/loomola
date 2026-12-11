@@ -381,7 +381,7 @@ export function TranscriptPanel({
                       "text-xs font-medium hover:text-text",
                       tone === "neutral" ? "text-text-muted" : "text-accent",
                       isSuggested && "italic",
-                      needsReview && "text-amber-500 underline decoration-dashed underline-offset-2"
+                      needsReview && "text-warning underline decoration-dashed underline-offset-2"
                     )}
                     title={speakerProvenance(assignment)}
                     data-needs-review={needsReview || undefined}
@@ -407,7 +407,7 @@ export function TranscriptPanel({
                           void acceptSuggestion(assignment, speakerLabel);
                         }}
                         disabled={busySpeaker === speakerIdx}
-                        className="flex h-5 w-5 items-center justify-center rounded-full text-emerald-400 transition-colors hover:bg-emerald-500/15 disabled:opacity-50"
+                        className="flex h-5 w-5 items-center justify-center rounded-full text-success transition-colors hover:bg-success/15 disabled:opacity-50"
                         aria-label={`Confirm Speaker ${speakerIdx + 1} as ${speakerLabel}`}
                         title={`Confirm as ${speakerLabel}`}
                       >
@@ -420,7 +420,7 @@ export function TranscriptPanel({
                           void dismissSuggestion(speakerIdx);
                         }}
                         disabled={busySpeaker === speakerIdx}
-                        className="flex h-5 w-5 items-center justify-center rounded-full text-text-subtle transition-colors hover:bg-bg-subtle hover:text-red-400 disabled:opacity-50"
+                        className="flex h-5 w-5 items-center justify-center rounded-full text-text-subtle transition-colors hover:bg-bg-subtle hover:text-destructive disabled:opacity-50"
                         aria-label="Dismiss suggestion"
                         title="Dismiss"
                       >
@@ -442,7 +442,7 @@ export function TranscriptPanel({
                               void dismissSuggestion(speakerIdx);
                             }}
                             disabled={busySpeaker === speakerIdx}
-                            className="text-xs text-text-subtle hover:text-red-400 disabled:opacity-50"
+                            className="text-xs text-text-subtle hover:text-destructive disabled:opacity-50"
                           >
                             Not {speakerLabel}
                           </button>

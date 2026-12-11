@@ -332,8 +332,14 @@ function NoteRow({
         </span>
       </span>
       <span className="col-start-2 mt-2 flex items-center gap-2 sm:col-start-auto sm:mt-0">
-        {note.status !== "ready" && (
-          <Badge variant={note.status}>{note.status}</Badge>
+        {note.status === "uploading" ? (
+          // Desktop is still recording or uploading this note.
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg-elevated px-2 py-0.5 text-xs font-medium text-text">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-recording" />
+            Live
+          </span>
+        ) : (
+          note.status !== "ready" && <Badge variant={note.status}>{note.status}</Badge>
         )}
         {note.status === "failed" && <RetryNoteButton noteId={note.id} />}
         {folderName && (
@@ -476,7 +482,7 @@ function NoteRowIcon({
 }) {
   if (attachments.length === 0) {
     return (
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-bg-elevated text-emerald-400 transition-colors group-hover:border-emerald-500/25 group-hover:bg-emerald-500/10">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-bg-elevated text-ai transition-colors group-hover:border-ai/25 group-hover:bg-ai/10">
         {status === "ready" ? (
           <AudioWaveform className="h-4 w-4" />
         ) : (
@@ -496,7 +502,7 @@ function NoteRowIcon({
 
   return (
     <span
-      className={`grid h-9 w-9 shrink-0 overflow-hidden rounded-md border border-border bg-bg-elevated transition-colors group-hover:border-emerald-500/25 ${layoutClass} gap-px`}
+      className={`grid h-9 w-9 shrink-0 overflow-hidden rounded-md border border-border bg-bg-elevated transition-colors group-hover:border-ai/25 ${layoutClass} gap-px`}
       aria-hidden
     >
       {tiles.map((url, i) => (

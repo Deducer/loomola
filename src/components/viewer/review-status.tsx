@@ -7,8 +7,8 @@ import { cn } from "@/lib/cn";
 import { REVIEW_STATUS_LABEL, type ReviewStatus } from "@/lib/review/review-status";
 
 const TONE: Record<ReviewStatus, string> = {
-  approved: "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
-  needs_changes: "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  approved: "border-success/40 bg-success/10 text-success",
+  needs_changes: "border-warning/40 bg-warning/10 text-warning",
 };
 
 export function ReviewStatusBadge({ status, className }: { status: ReviewStatus | null; className?: string }) {
@@ -27,7 +27,7 @@ export function ReviewStatusDot({ status }: { status: ReviewStatus | null }) {
     <span
       aria-label={REVIEW_STATUS_LABEL[status]}
       title={REVIEW_STATUS_LABEL[status]}
-      className={cn("ml-1 inline-block h-1.5 w-1.5 rounded-full align-middle", status === "approved" ? "bg-emerald-500" : "bg-amber-500")}
+      className={cn("ml-1 inline-block h-1.5 w-1.5 rounded-full align-middle", status === "approved" ? "bg-success" : "bg-warning")}
     />
   );
 }

@@ -128,7 +128,7 @@ export default async function HomePage({
 
   const currentFolder =
     typeof folderId === "string" ? folders.find((f) => f.id === folderId) : undefined;
-  const allLabel = activeTab === "notes" ? "All notes" : "All recordings";
+  const allLabel = activeTab === "notes" ? "All notes" : "All videos";
   const title =
     folderId === null
       ? activeTab === "notes"
@@ -137,8 +137,8 @@ export default async function HomePage({
       : currentFolder
         ? currentFolder.name
         : allLabel;
-  const itemLabel = activeTab === "notes" ? "note" : "recording";
-  const emptyLabel = activeTab === "notes" ? "No notes yet." : "No recordings yet.";
+  const itemLabel = activeTab === "notes" ? "note" : "video";
+  const emptyLabel = activeTab === "notes" ? "No notes yet." : "No videos yet.";
   const dashboardParams = toURLSearchParams(sp);
 
   return (
@@ -200,7 +200,7 @@ export default async function HomePage({
                   className="border-border-strong bg-bg-subtle text-text hover:bg-bg-elevated"
                 >
                   <Plus className="h-4 w-4" />
-                  Quick note
+                  New note
                 </Button>
               </form>
             ) : (
@@ -264,7 +264,7 @@ export default async function HomePage({
                       className="border-border-strong bg-bg-subtle text-text hover:bg-bg-elevated"
                     >
                       <Plus className="h-4 w-4" />
-                      Quick note
+                      New note
                     </Button>
                   </form>
                 </div>
@@ -272,7 +272,7 @@ export default async function HomePage({
                 <div className="rounded-xl border border-dashed border-border bg-bg-subtle/40 p-12 text-center">
                   <Video className="mx-auto h-7 w-7 text-text-subtle" />
                   <p className="mt-3 text-base font-medium text-text">
-                    No recordings yet
+                    No videos yet
                   </p>
                   <p className="mx-auto mt-1.5 max-w-[42ch] text-sm text-text-muted">
                     Capture your screen, camera, and audio in a single click, or

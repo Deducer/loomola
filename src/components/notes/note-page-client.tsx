@@ -15,18 +15,23 @@ import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
-  ArrowLeft,
+  AudioLines,
   BookOpen,
   Calendar,
   Check,
-  ChevronUp,
+  ChevronLeft,
+  ChevronsUpDown,
+  Copy,
   CircleAlert,
   FileDown,
   FileJson,
   FileText,
   Folder,
+  FolderInput,
   HardDriveDownload,
+  Home,
   ImagePlus,
+  Link2,
   LoaderCircle,
   MoreHorizontal,
   Pause,
@@ -37,7 +42,6 @@ import {
   Sparkles,
   Trash2,
   Users,
-  Volume2,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -47,6 +51,11 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { TranscriptPanel } from "@/components/viewer/transcript-panel";
 import { ActionItemsBlock } from "@/components/viewer/action-items-block";
+import {
+  ActionItemReview,
+  useActionReview,
+} from "@/components/notes/action-item-review";
+import { datePillLabel } from "@/lib/notes/date-pill";
 import type {
   TranscriptPerson,
   TranscriptSpeakerAssignment,
@@ -180,7 +189,12 @@ export function NotePageClient({
   const [lastSavedTitle, setLastSavedTitle] = useState(initialTitle ?? "");
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [titleState, setTitleState] = useState<SaveState>("idle");
-  const [transcriptOpen, setTranscriptOpen] = useState(false);
+  // Desktop parity: notes and transcript are two tabs of one pane
+  // ([My notes │ Transcript]), not a drawer over the notes.
+  const [tab, setTab] = useState<"notes" | "transcript">("notes");
+  const [datePopoverOpen, setDatePopoverOpen] = useState(false);
+  const review = useActionReview(mediaId);
+  const reloadReview = review.reload;
   const [peopleState, setPeopleState] = useState(people);
   const [attendeeIds, setAttendeeIds] = useState(() =>
     attendeeIdsFromRaw(attendees)
@@ -324,6 +338,7 @@ export function NotePageClient({
     setGenerationStatus(data.generationStatus);
     if (data.templateId) setGeneratedTemplateId(data.templateId);
     setActionItems(normalizeActionItems(data.actionItems));
+    if (data.generationStatus === "complete") void reloadReview();
     if (data.summary) {
       setEnhancedSummary(data.summary);
       setViewMode("enhanced");
@@ -333,7 +348,7 @@ export function NotePageClient({
       setTitle(data.titleSuggested);
       setLastSavedTitle(data.titleSuggested);
     }
-  }, [lastSavedTitle, mediaId, title]);
+  }, [lastSavedTitle, mediaId, reloadReview, title]);
 
   // Poll the slim statusOnly variant while generating (backoff + hidden-tab
   // pause + 10-minute give-up via useStatusPoll); fetch the full payload
@@ -782,9 +797,51 @@ export function NotePageClient({
     }
   }
 
+  const showingEnhanced = viewMode === "enhanced" && !!enhancedSummary;
+  const generating =
+    generationStatus === "pending" || generationStatus === "streaming";
+  const isLive = status === "uploading";
+  const dateLabel = datePillLabel(new Date(createdAt));
+  const segmentClass = (active: boolean) =>
+    cn(
+      "inline-flex h-7 items-center gap-1.5 rounded-full text-xs font-medium transition-colors",
+      active
+        ? "bg-bg-raised px-3 text-text shadow-sm"
+        : "px-2.5 text-text-muted hover:text-text"
+    );
+
+  function onNotesSegment() {
+    if (tab !== "notes") {
+      setTab("notes");
+      return;
+    }
+    if (enhancedSummary) {
+      setViewMode((mode) => (mode === "enhanced" ? "original" : "enhanced"));
+    }
+  }
+
+  async function copyNoteText() {
+    const text = showingEnhanced && enhancedSummary ? enhancedSummary : body;
+    try {
+      await navigator.clipboard.writeText([title.trim(), text].filter(Boolean).join("\n\n"));
+      toast.success("Note copied.");
+    } catch {
+      toast.error("Could not copy.");
+    }
+  }
+
+  async function copyNoteLink() {
+    try {
+      await navigator.clipboard.writeText(window.location.href.split("#")[0]);
+      toast.success("Link copied.");
+    } catch {
+      toast.error("Could not copy the link.");
+    }
+  }
+
   return (
     <div
-      className="min-h-screen bg-bg pb-32 text-text"
+      className="min-h-screen bg-bg pb-40 text-text"
       onDragEnter={handleAttachmentDrag}
       onDragOver={handleAttachmentDrag}
       onDragLeave={handleAttachmentDragLeave}
@@ -792,8 +849,8 @@ export function NotePageClient({
     >
       {draggingAttachment && (
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-sm">
-          <div className="rounded-2xl border border-dashed border-emerald-400/70 bg-bg-elevated/95 px-8 py-6 text-center shadow-2xl shadow-black/40">
-            <ImagePlus className="mx-auto h-7 w-7 text-emerald-400" />
+          <div className="rounded-xl border border-dashed border-ai/70 bg-bg-elevated/95 px-8 py-6 text-center shadow-2xl shadow-black/40">
+            <ImagePlus className="mx-auto h-7 w-7 text-ai" />
             <p className="mt-3 text-sm font-semibold text-text">
               Drop images to attach
             </p>
@@ -803,47 +860,19 @@ export function NotePageClient({
           </div>
         </div>
       )}
-      <main className="mx-auto flex min-h-screen w-full max-w-[760px] flex-col px-4 py-4 sm:px-6 sm:py-7">
-        <div className="sticky top-0 z-20 -mx-4 flex items-center justify-between border-b border-border/70 bg-bg/95 px-4 py-3 text-text-subtle backdrop-blur sm:-mx-6 sm:px-6">
-          <Link href="/?tab=notes" aria-label="Back to notes">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 rounded-full hover:bg-bg-subtle"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </Button>
+
+      <header className="sticky top-0 z-20 bg-bg/90 backdrop-blur">
+        <div className="mx-auto flex max-w-[760px] items-center justify-between gap-2 px-4 py-3 sm:px-6">
+          <Link
+            href="/?tab=notes"
+            aria-label="Back to notes"
+            className="inline-flex h-8 items-center gap-1 rounded-full border border-border bg-bg-elevated/60 px-2.5 text-text-muted transition-colors hover:bg-bg-subtle hover:text-text"
+          >
+            <ChevronLeft className="h-4 w-4" />
+            <Home className="h-3.5 w-3.5" />
           </Link>
-          <div className="flex items-center gap-2">
-            {enhancedSummary && (
-              <div className="flex rounded-lg border border-border bg-bg-subtle/80 p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setViewMode("enhanced")}
-                  className={cn(
-                    "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                    viewMode === "enhanced"
-                      ? "bg-bg-elevated text-text"
-                      : "text-text-muted hover:text-text"
-                  )}
-                >
-                  Enhanced
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("original")}
-                  className={cn(
-                    "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                    viewMode === "original"
-                      ? "bg-bg-elevated text-text"
-                      : "text-text-muted hover:text-text"
-                  )}
-                >
-                  Original
-                </button>
-              </div>
-            )}
-            <Badge variant={status}>{status}</Badge>
+          <div className="flex items-center gap-1.5">
+            {status !== "ready" && <Badge variant={status}>{status}</Badge>}
             {status === "failed" && (
               <Button
                 variant="ghost"
@@ -857,15 +886,12 @@ export function NotePageClient({
               </Button>
             )}
             <div className="relative">
-              <Button
-                variant="ghost"
-                size="icon"
+              <ChromeIconButton
+                label="More note actions"
                 onClick={() => setActionsOpen((open) => !open)}
-                className="h-8 w-8 rounded-full hover:bg-bg-subtle"
-                aria-label="More note actions"
               >
                 <MoreHorizontal className="h-4 w-4" />
-              </Button>
+              </ChromeIconButton>
               {actionsOpen && (
                 <NoteActionsMenu
                   mediaId={mediaId}
@@ -878,9 +904,30 @@ export function NotePageClient({
                 />
               )}
             </div>
+            <div className="relative">
+              <ChromeIconButton
+                label={currentFolder ? `In ${currentFolder.name}. Change folder` : "Add to folder"}
+                onClick={() => setFolderPickerOpen((open) => !open)}
+              >
+                <FolderInput className="h-4 w-4" />
+              </ChromeIconButton>
+              {folderPickerOpen && (
+                <FolderPickerPopover
+                  folders={folders}
+                  selectedFolderId={folderId}
+                  onSelect={updateFolder}
+                  onClose={() => setFolderPickerOpen(false)}
+                />
+              )}
+            </div>
+            <ChromeIconButton label="Copy link" onClick={() => void copyNoteLink()}>
+              <Link2 className="h-4 w-4" />
+            </ChromeIconButton>
           </div>
         </div>
+      </header>
 
+      <main className="mx-auto flex w-full max-w-[760px] flex-col px-4 sm:px-6">
         <section className="mt-6">
           <textarea
             ref={titleRef}
@@ -898,25 +945,82 @@ export function NotePageClient({
             onBlur={saveTitle}
             placeholder="New note"
             className={cn(
-              "block max-h-40 min-h-[2.1rem] w-full resize-none overflow-hidden border-none bg-transparent px-0 text-[1.5rem] font-semibold leading-tight tracking-normal text-text outline-none placeholder:font-serif placeholder:italic placeholder:text-text-subtle sm:min-h-[2.45rem] sm:text-[1.75rem]",
-              !title.trim() && "italic text-text-subtle"
+              "block max-h-40 min-h-[2.4rem] w-full resize-none overflow-hidden border-none bg-transparent px-0 font-serif text-[1.75rem] font-normal leading-[1.15] tracking-[-0.01em] text-text outline-none placeholder:text-text-subtle sm:text-[1.875rem]",
+              !title.trim() && "text-text-subtle"
             )}
           />
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-text-muted">
-            <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-bg-subtle/80 px-3">
-              <Calendar className="h-3.5 w-3.5" />
-              {meetingDate}
-            </span>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-0.5 rounded-full border border-border bg-bg-elevated p-[3px]">
+              <button
+                type="button"
+                onClick={onNotesSegment}
+                className={segmentClass(tab === "notes")}
+                title={
+                  tab === "notes" && enhancedSummary
+                    ? showingEnhanced
+                      ? "Show my notes"
+                      : "Show enhanced notes"
+                    : undefined
+                }
+              >
+                {showingEnhanced ? (
+                  <Sparkles className="h-3.5 w-3.5 text-ai" />
+                ) : (
+                  <FileText className="h-3.5 w-3.5" />
+                )}
+                {tab === "notes" && (showingEnhanced ? "Enhanced" : "My notes")}
+                {tab === "notes" && enhancedSummary && (
+                  <ChevronsUpDown className="h-3 w-3 text-text-subtle" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("transcript")}
+                className={segmentClass(tab === "transcript")}
+                aria-label="Transcript"
+              >
+                {isLive ? <LiveDots /> : <AudioLines className="h-3.5 w-3.5" />}
+                {tab === "transcript" && "Transcript"}
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTemplatePickerOpen(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-bg-elevated/60 px-3 text-xs font-medium text-text-muted transition-colors hover:bg-bg-subtle hover:text-text"
+              title="Note template"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span className="max-w-[12rem] truncate">{selectedTemplate?.name ?? "Template"}</span>
+            </button>
+            {isLive && (
+              <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-bg-elevated/60 px-3 text-xs font-medium text-text">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-recording" />
+                Recording on desktop
+              </span>
+            )}
+            <span className="flex-1" />
             <div className="relative">
               <button
                 type="button"
-                aria-label="Change attendees"
-                onClick={() => setAttendeePickerOpen((open) => !open)}
-                className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border border-border bg-bg-subtle/80 px-3 transition-colors hover:border-border-strong hover:bg-bg-elevated hover:text-text"
+                onClick={() => setDatePopoverOpen((open) => !open)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-bg-elevated/60 px-3 text-xs font-medium text-text-muted transition-colors hover:bg-bg-subtle hover:text-text"
+                aria-label={`${meetingDate}. Date and attendees`}
               >
-                <Users className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{attendeeLabel}</span>
+                <Calendar className="h-3.5 w-3.5" />
+                {dateLabel}
               </button>
+              {datePopoverOpen && (
+                <DatePopover
+                  meetingDate={meetingDate}
+                  durationLabel={durationLabel}
+                  attendeeLabel={attendeeLabel}
+                  onEditAttendees={() => {
+                    setDatePopoverOpen(false);
+                    setAttendeePickerOpen(true);
+                  }}
+                  onClose={() => setDatePopoverOpen(false)}
+                />
+              )}
               {attendeePickerOpen && (
                 <AttendeePickerPopover
                   people={externalPeople}
@@ -928,86 +1032,89 @@ export function NotePageClient({
                 />
               )}
             </div>
-            <div className="relative">
-              <button
-                type="button"
-                aria-label="Change note folder"
-                onClick={() => setFolderPickerOpen((open) => !open)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-bg-subtle/80 px-3 transition-colors hover:border-border-strong hover:bg-bg-elevated hover:text-text"
-              >
-                <Folder className="h-3.5 w-3.5" />
-                {currentFolder?.name ?? "Add to folder"}
-              </button>
-              {folderPickerOpen && (
-                <FolderPickerPopover
-                  folders={folders}
-                  selectedFolderId={folderId}
-                  onSelect={updateFolder}
-                  onClose={() => setFolderPickerOpen(false)}
-                />
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => setTemplatePickerOpen(true)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-bg-subtle/80 px-3 transition-colors hover:border-border-strong hover:bg-bg-elevated hover:text-text"
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              {selectedTemplate?.name ?? "Template"}
-            </button>
-            {durationLabel && (
-              <span className="inline-flex h-8 items-center rounded-full border border-border bg-bg-subtle/80 px-3 tabular-nums">
-                {durationLabel}
-              </span>
-            )}
+          </div>
+          <div className="mt-2 flex min-h-4 flex-wrap items-center gap-3 text-xs">
             <SaveIndicator state={titleState} />
             {templateState === "saving" && (
-              <span className="text-xs text-text-subtle">Saving template</span>
+              <span className="text-text-subtle">Saving template</span>
             )}
             {templateState === "error" && (
-              <span className="text-xs text-red-400">Template not saved</span>
+              <span className="text-destructive">Template not saved</span>
             )}
             <SaveIndicator state={attendeeState} />
             <SaveIndicator state={folderState} />
           </div>
-          <NoteAttachments
-            attachments={attachments.filter(
-              (attachment) => attachment.kind !== SCREENSHOT_KIND
-            )}
-            state={attachmentState}
-            error={attachmentError}
-            onUpload={uploadAttachmentFiles}
-            onRemove={removeAttachment}
-          />
-          <NoteScreenshots
-            screenshots={attachments.filter(
-              (attachment) => attachment.kind === SCREENSHOT_KIND
-            )}
-            onRemove={removeAttachment}
-          />
         </section>
 
-        <section className="mt-6 flex-1">
-          {viewMode === "enhanced" && enhancedSummary ? (
-            <div>
-              <EnhancedMarkdown markdown={enhancedSummary} />
-              <ActionItemsBlock
-                actionItems={actionItems}
-                onSeek={handleActionItemSeek}
+        {tab === "transcript" ? (
+          <section className="mt-4 flex-1">
+            {transcriptText.trim() ? (
+              <TranscriptPanel
+                mediaId={mediaId}
+                words={transcriptWords}
+                transcriptVersion={transcriptVersion}
+                fullText={transcriptText}
+                currentTime={currentTime}
+                onSeek={(sec) => seekTo(sec)}
+                people={peopleState}
+                speakerAssignments={speakerAssignmentsState}
+                onSpeakerAssignmentsChange={setSpeakerAssignmentsState}
+                tone="neutral"
               />
-            </div>
-          ) : (
-            <Textarea
-              value={body}
-              onChange={(event) => setBody(event.target.value)}
-              placeholder="Write notes"
-              className="min-h-[46vh] resize-none border-0 bg-transparent px-0 py-0 text-[1.03rem] leading-8 shadow-none placeholder:font-serif placeholder:italic placeholder:text-[1.12rem] placeholder:text-text-subtle focus-visible:ring-0 focus-visible:ring-offset-0"
+            ) : (
+              <p className="py-10 text-center text-sm text-text-subtle">
+                {status === "ready" ? "No transcript for this note." : "The transcript will appear here once it's ready."}
+              </p>
+            )}
+          </section>
+        ) : (
+          <section className="mt-4 flex-1">
+            <NoteAttachments
+              attachments={attachments.filter(
+                (attachment) => attachment.kind !== SCREENSHOT_KIND
+              )}
+              state={attachmentState}
+              error={attachmentError}
+              onUpload={uploadAttachmentFiles}
+              onRemove={removeAttachment}
             />
-          )}
-          <div className="mt-4 flex items-center gap-2 text-xs text-text-subtle">
-            <SaveIndicator state={saveState} />
-          </div>
-          <EnhancementControls
+            <NoteScreenshots
+              screenshots={attachments.filter(
+                (attachment) => attachment.kind === SCREENSHOT_KIND
+              )}
+              onRemove={removeAttachment}
+            />
+            <div className="mt-4">
+              {showingEnhanced && enhancedSummary ? (
+                <EnhancedMarkdown markdown={enhancedSummary} />
+              ) : (
+                <Textarea
+                  value={body}
+                  onChange={(event) => setBody(event.target.value)}
+                  placeholder="Write notes"
+                  className="min-h-[46vh] resize-none border-0 bg-transparent px-0 py-0 text-base leading-[1.6] text-text-muted shadow-none placeholder:text-text-subtle focus-visible:ring-0 focus-visible:ring-offset-0"
+                />
+              )}
+            </div>
+            <div className="mt-3 flex items-center gap-2 text-xs text-text-subtle">
+              <SaveIndicator state={saveState} />
+            </div>
+            {review.active ? (
+              <ActionItemReview mediaId={mediaId} review={review} onSeek={handleActionItemSeek} />
+            ) : (
+              showingEnhanced &&
+              review.loaded && (
+                <ActionItemsBlock actionItems={actionItems} onSeek={handleActionItemSeek} />
+              )
+            )}
+          </section>
+        )}
+      </main>
+
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-4 pt-3">
+        <div className="pointer-events-auto mx-auto flex max-w-[760px] flex-col items-center gap-2">
+          <GenerateNotesPill
+            generating={generating}
             generationStatus={generationStatus}
             hasTranscript={!!transcriptText.trim()}
             hasEnhancedSummary={!!enhancedSummary}
@@ -1017,59 +1124,16 @@ export function NotePageClient({
             error={enhanceError}
             onGenerate={generateNotes}
           />
-        </section>
-
-        {transcriptOpen && (
-          <section className="fixed inset-x-3 bottom-24 z-30 mx-auto max-h-[58vh] max-w-[760px] rounded-xl border border-border bg-bg-elevated/95 p-3 shadow-2xl shadow-black/35 backdrop-blur">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-sm font-medium">
-                <FileText className="h-4 w-4 text-emerald-400" />
-                Transcript
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="hidden rounded-full border border-border bg-bg-subtle px-2 py-1 text-xs text-text-muted sm:inline-flex">
-                  English
-                </span>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setTranscriptOpen(false)}
-                  aria-label="Collapse transcript"
-                >
-                  <ChevronUp className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-            <TranscriptPanel
-              mediaId={mediaId}
-              words={transcriptWords}
-              transcriptVersion={transcriptVersion}
-              fullText={transcriptText}
-              currentTime={currentTime}
-              onSeek={(sec) => seekTo(sec)}
-              people={peopleState}
-              speakerAssignments={speakerAssignmentsState}
-              onSpeakerAssignmentsChange={setSpeakerAssignmentsState}
-              tone="neutral"
-            />
-          </section>
-        )}
-      </main>
-
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-4 pt-3">
-        <div className="pointer-events-auto mx-auto flex max-w-[760px] items-center gap-2 rounded-xl border border-border bg-bg-subtle/95 p-2 shadow-2xl shadow-black/35 backdrop-blur">
-          <Button
-            variant="secondary"
-            size="icon"
-            onClick={togglePlay}
-            disabled={!audioUrl}
-            className="h-10 w-10 shrink-0 rounded-lg border border-border bg-bg-elevated hover:bg-border-strong"
-            aria-label={playing ? "Pause audio" : "Play audio"}
-          >
-            {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-          </Button>
-          <div className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-1.5 text-left">
-            <Volume2 className="h-4 w-4 shrink-0 text-emerald-400" />
+          <div className="flex w-full items-center gap-2 rounded-full border border-border bg-bg-elevated p-1.5 pl-2 shadow-lg shadow-black/20">
+            <button
+              type="button"
+              onClick={togglePlay}
+              disabled={!audioUrl}
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-bg-subtle text-text transition-colors hover:bg-bg-raised disabled:opacity-50"
+              aria-label={playing ? "Pause audio" : "Play audio"}
+            >
+              {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+            </button>
             <div
               ref={waveformRef}
               role="slider"
@@ -1087,10 +1151,8 @@ export function NotePageClient({
               onPointerCancel={handleWaveformPointerUp}
               onKeyDown={handleWaveformKeyDown}
               className={cn(
-                "relative min-w-0 flex-1 overflow-hidden rounded-md border border-border bg-bg outline-none transition-colors focus-visible:border-emerald-400 focus-visible:ring-2 focus-visible:ring-emerald-400/25",
-                canSeekAudio
-                  ? "cursor-pointer hover:border-border-strong"
-                  : "cursor-default opacity-80"
+                "relative min-w-0 flex-1 overflow-hidden rounded-full bg-bg-subtle outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ai/40",
+                canSeekAudio ? "cursor-pointer" : "cursor-default opacity-80"
               )}
             >
               {waveformUrl ? (
@@ -1098,43 +1160,45 @@ export function NotePageClient({
                 <img
                   src={waveformUrl}
                   alt=""
-                  className="h-8 w-full object-cover opacity-80"
+                  className="h-8 w-full object-cover opacity-70"
                 />
               ) : (
-                <span className="flex h-8 items-center px-2 text-sm text-text-muted">
+                <span className="flex h-8 items-center px-3 text-xs text-text-subtle">
                   {status === "ready" ? "Waveform unavailable" : "Processing"}
                 </span>
               )}
-              {canSeekAudio && (
-                <span className="pointer-events-none absolute inset-0 opacity-0 transition-opacity hover:opacity-100">
-                  <span className="absolute inset-0 bg-emerald-400/[0.03]" />
-                </span>
-              )}
               <span
-                className="pointer-events-none absolute inset-y-0 left-0 bg-emerald-500/10"
+                className="pointer-events-none absolute inset-y-0 left-0 bg-ai-muted"
                 style={{ width: `${progressPercent}%` }}
               />
               <span
-                className="pointer-events-none absolute bottom-0 left-0 h-0.5 bg-emerald-400"
+                className="pointer-events-none absolute bottom-0 left-0 h-0.5 bg-ai"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
-            <span className="hidden w-[74px] shrink-0 text-right text-xs tabular-nums text-text-subtle sm:block">
+            <span className="hidden w-[78px] shrink-0 text-right text-xs tabular-nums text-text-subtle sm:block">
               {formatAudioTime(currentTime)}
               {durationLabel ? ` / ${durationLabel}` : ""}
             </span>
+            <BarChip label="Copy text" onClick={() => void copyNoteText()}>
+              <Copy className="h-3.5 w-3.5" />
+            </BarChip>
+            <BarChip
+              label={
+                obsidianSaveState === "saving"
+                  ? "Saving…"
+                  : obsidianSaveState === "queued"
+                    ? "Queued"
+                    : obsidianSaveState === "synced"
+                      ? "Saved to Obsidian"
+                      : "Save to Obsidian"
+              }
+              disabled={obsidianSaveState === "saving"}
+              onClick={() => void requestObsidianSave()}
+            >
+              <HardDriveDownload className="h-3.5 w-3.5" />
+            </BarChip>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setTranscriptOpen((open) => !open)}
-            className="h-9 w-9 shrink-0 rounded-lg"
-            aria-label="Toggle transcript"
-          >
-            <ChevronUp
-              className={cn("h-4 w-4 transition-transform", transcriptOpen && "rotate-180")}
-            />
-          </Button>
         </div>
         {audioUrl && (
           <audio
@@ -1164,6 +1228,102 @@ export function NotePageClient({
   );
 }
 
+function ChromeIconButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className="grid h-8 w-8 place-items-center rounded-full text-text-muted transition-colors hover:bg-bg-subtle hover:text-text"
+    >
+      {children}
+    </button>
+  );
+}
+
+function BarChip({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={label}
+      aria-label={label}
+      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border bg-bg-subtle px-2.5 text-xs font-medium text-text transition-colors hover:bg-bg-raised disabled:text-text-subtle md:px-3"
+    >
+      {children}
+      <span className="hidden md:inline">{label}</span>
+    </button>
+  );
+}
+
+/** Three dots that breathe while a note is recording (desktop's LiveDots). */
+function LiveDots() {
+  return (
+    <span className="inline-flex items-center gap-[3px]" aria-hidden>
+      <span className="h-1 w-1 animate-pulse rounded-full bg-ai" />
+      <span className="h-1 w-1 animate-pulse rounded-full bg-ai [animation-delay:150ms]" />
+      <span className="h-1 w-1 animate-pulse rounded-full bg-ai [animation-delay:300ms]" />
+    </span>
+  );
+}
+
+function DatePopover({
+  meetingDate,
+  durationLabel,
+  attendeeLabel,
+  onEditAttendees,
+  onClose,
+}: {
+  meetingDate: string;
+  durationLabel: string | null;
+  attendeeLabel: string;
+  onEditAttendees: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        className="fixed inset-0 z-[55] cursor-default"
+        aria-label="Close"
+        onClick={onClose}
+      />
+      <div className="absolute right-0 top-10 z-[60] w-72 rounded-xl border border-border bg-bg-raised p-3 text-sm text-text shadow-2xl shadow-black/30">
+        <p className="font-medium">{meetingDate}</p>
+        {durationLabel && <p className="mt-0.5 text-xs text-text-subtle">{durationLabel} recorded</p>}
+        <div className="mt-3 border-t border-border pt-3">
+          <p className="text-xs text-text-subtle">Attendees</p>
+          <p className="mt-1 text-text-muted">{attendeeLabel}</p>
+          <Button variant="outline" size="sm" className="mt-3 w-full" onClick={onEditAttendees}>
+            <Users className="h-3.5 w-3.5" />
+            Edit attendees
+          </Button>
+        </div>
+      </div>
+    </>
+  );
+}
+
 function SaveIndicator({ state }: { state: SaveState }) {
   if (state === "idle") return null;
   if (state === "saving") {
@@ -1176,14 +1336,14 @@ function SaveIndicator({ state }: { state: SaveState }) {
   }
   if (state === "error") {
     return (
-      <span className="inline-flex items-center gap-1 text-red-400">
+      <span className="inline-flex items-center gap-1 text-destructive">
         <CircleAlert className="h-3 w-3" />
         Not saved
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 text-emerald-400">
+    <span className="inline-flex items-center gap-1 text-ai">
       <Check className="h-3 w-3" />
       Saved
     </span>
@@ -1209,7 +1369,7 @@ function FolderPickerPopover({
         aria-label="Close folder picker"
         onClick={onClose}
       />
-      <div className="absolute left-0 top-9 z-[60] w-64 overflow-hidden rounded-xl border border-border-strong bg-bg-elevated p-1.5 text-sm text-text shadow-2xl shadow-black/30">
+      <div className="absolute right-0 top-10 z-[60] w-64 overflow-hidden rounded-xl border border-border-strong bg-bg-elevated p-1.5 text-sm text-text shadow-2xl shadow-black/30">
         <button
           type="button"
           onClick={() => onSelect(null)}
@@ -1221,7 +1381,7 @@ function FolderPickerPopover({
           <Folder className="h-3.5 w-3.5 shrink-0" />
           <span className="min-w-0 flex-1 truncate">Unfiled</span>
           {selectedFolderId === null && (
-            <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+            <Check className="h-3.5 w-3.5 shrink-0 text-ai" />
           )}
         </button>
         {folders.length > 0 ? (
@@ -1239,7 +1399,7 @@ function FolderPickerPopover({
                 <Folder className="h-3.5 w-3.5 shrink-0" />
                 <span className="min-w-0 flex-1 truncate">{folder.name}</span>
                 {selectedFolderId === folder.id && (
-                  <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <Check className="h-3.5 w-3.5 shrink-0 text-ai" />
                 )}
               </button>
             ))}
@@ -1327,12 +1487,12 @@ function AttendeePickerPopover({
         aria-label="Close attendee picker"
         onClick={onClose}
       />
-      <div className="absolute left-0 top-9 z-[60] w-80 overflow-hidden rounded-xl border border-border-strong bg-bg-elevated p-2 text-sm text-text shadow-2xl shadow-black/30">
+      <div className="absolute right-0 top-10 z-[60] w-80 overflow-hidden rounded-xl border border-border-strong bg-bg-elevated p-2 text-sm text-text shadow-2xl shadow-black/30">
         <div className="rounded-lg bg-bg-subtle/70 px-2.5 py-2">
           <div className="flex items-center gap-2 text-text">
             <Users className="h-3.5 w-3.5 text-text-subtle" />
             <span className="min-w-0 flex-1 truncate font-medium">Me</span>
-            <Check className="h-3.5 w-3.5 text-emerald-400" />
+            <Check className="h-3.5 w-3.5 text-ai" />
           </div>
         </div>
         <Input
@@ -1359,7 +1519,7 @@ function AttendeePickerPopover({
                     className={cn(
                       "flex h-4 w-4 shrink-0 items-center justify-center rounded border",
                       selected
-                        ? "border-emerald-400 bg-emerald-400 text-neutral-950"
+                        ? "border-ai bg-ai text-accent-fg"
                         : "border-border"
                     )}
                   >
@@ -1406,7 +1566,7 @@ function AttendeePickerPopover({
               Add
             </Button>
           </div>
-          {error && <p className="mt-1 text-xs text-red-400">{error}</p>}
+          {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
         </div>
         <div className="mt-3 flex justify-end gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={onClose}>
@@ -1443,7 +1603,7 @@ function NoteAttachments({
     <div className="mt-6">
       <div className="flex flex-wrap items-center gap-2">
         <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border border-border bg-bg-subtle/80 px-3 text-sm font-medium text-text-muted transition-colors hover:bg-bg-elevated hover:text-text">
-          <ImagePlus className="h-4 w-4 text-emerald-400" />
+          <ImagePlus className="h-4 w-4 text-ai" />
           {state === "uploading" ? "Attaching..." : "Attach images"}
           <input
             type="file"
@@ -1457,7 +1617,7 @@ function NoteAttachments({
             }}
           />
         </label>
-        {error && <span className="text-xs text-red-400">{error}</span>}
+        {error && <span className="text-xs text-destructive">{error}</span>}
       </div>
 
       {attachments.length > 0 && (
@@ -1484,7 +1644,7 @@ function NoteAttachments({
               <button
                 type="button"
                 onClick={() => onRemove(attachment.id)}
-                className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white opacity-0 transition-opacity hover:bg-red-500/80 group-hover:opacity-100"
+                className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white opacity-0 transition-opacity hover:bg-destructive/80 group-hover:opacity-100"
                 aria-label={`Remove ${attachment.filename}`}
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -1543,7 +1703,7 @@ function NoteScreenshots({
             <button
               type="button"
               onClick={() => onRemove(screenshot.id)}
-              className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white opacity-0 transition-opacity hover:bg-red-500/80 group-hover:opacity-100"
+              className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white opacity-0 transition-opacity hover:bg-destructive/80 group-hover:opacity-100"
               aria-label="Remove screenshot"
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -1596,7 +1756,7 @@ function NoteActionsMenu({
         disabled={!hasTranscript || dictionaryApplyState === "applying"}
         className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-text-muted transition-colors hover:bg-bg-subtle hover:text-text disabled:opacity-60"
       >
-        <RefreshCcw className="h-4 w-4 text-emerald-400" />
+        <RefreshCcw className="h-4 w-4 text-ai" />
         <span className="min-w-0 flex-1">
           <span className="block">
             {dictionaryApplyState === "applying"
@@ -1609,7 +1769,7 @@ function NoteActionsMenu({
             </span>
           )}
           {dictionaryApplyState === "error" && (
-            <span className="mt-0.5 block text-[11px] text-red-400">
+            <span className="mt-0.5 block text-[11px] text-destructive">
               Could not apply dictionary.
             </span>
           )}
@@ -1621,7 +1781,7 @@ function NoteActionsMenu({
         disabled={obsidianSaveState === "saving"}
         className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-text-muted transition-colors hover:bg-bg-subtle hover:text-text disabled:opacity-60"
       >
-        <HardDriveDownload className="h-4 w-4 text-emerald-400" />
+        <HardDriveDownload className="h-4 w-4 text-ai" />
         <span className="min-w-0 flex-1">
           <span className="block">
             {obsidianSaveState === "saving"
@@ -1643,7 +1803,7 @@ function NoteActionsMenu({
             </span>
           )}
           {obsidianSaveState === "error" && (
-            <span className="mt-0.5 block text-[11px] text-red-400">
+            <span className="mt-0.5 block text-[11px] text-destructive">
               Could not queue save.
             </span>
           )}
@@ -1673,7 +1833,9 @@ function MenuDownloadLink({
   );
 }
 
-function EnhancementControls({
+/** Floating pill above the bottom bar (desktop's Generate notes pill). */
+function GenerateNotesPill({
+  generating,
   generationStatus,
   hasTranscript,
   hasEnhancedSummary,
@@ -1683,6 +1845,7 @@ function EnhancementControls({
   error,
   onGenerate,
 }: {
+  generating: boolean;
   generationStatus: GenerationStatus;
   hasTranscript: boolean;
   hasEnhancedSummary: boolean;
@@ -1692,45 +1855,44 @@ function EnhancementControls({
   error: string | null;
   onGenerate: () => void;
 }) {
-  const generating =
-    generationStatus === "pending" || generationStatus === "streaming";
-
   if (generating) {
     return (
-      <div className="mt-12 flex justify-center">
-        <span className="inline-flex items-center gap-2 rounded-full border border-border bg-bg-subtle px-4 py-2 text-sm font-semibold text-text shadow-lg shadow-black/20">
-          <LoaderCircle className="h-4 w-4 animate-spin text-emerald-400" />
-          Enhancing notes
-        </span>
-      </div>
+      <span className="inline-flex items-center gap-2 rounded-full border border-border bg-bg-elevated px-4 py-2 text-sm font-medium text-text shadow-lg shadow-black/20">
+        <LoaderCircle className="h-4 w-4 animate-spin text-ai" />
+        Enhancing notes
+      </span>
     );
   }
-
-  if (!hasTranscript) {
+  if (!hasTranscript) return null;
+  // Once generated with the chosen template, the pill only offers a regenerate
+  // when something changed (template) or the last run failed.
+  const stale = hasEnhancedSummary && !enhancedUsesSelectedTemplate;
+  if (hasEnhancedSummary && !stale && generationStatus !== "failed" && !error) {
     return null;
   }
-
   return (
-    <div className="mt-12 flex flex-col items-center gap-3">
-      <Button
-        variant="outline"
+    <div className="flex flex-col items-center gap-1.5">
+      <button
+        type="button"
         onClick={onGenerate}
-        className="rounded-full border-border-strong bg-bg-subtle px-5 text-text hover:bg-bg-elevated"
+        className="inline-flex items-center gap-2 rounded-full bg-ai px-4 py-2 text-sm font-medium text-accent-fg shadow-lg shadow-black/20 transition-opacity hover:opacity-90"
       >
-        <Sparkles className="h-4 w-4 text-emerald-400" />
+        <Sparkles className="h-4 w-4" />
         {generationStatus === "failed"
           ? "Try again"
           : hasEnhancedSummary
             ? "Regenerate notes"
             : "Generate notes"}
-      </Button>
-      {hasEnhancedSummary && !enhancedUsesSelectedTemplate && (
-        <p className="max-w-sm text-center text-xs text-text-subtle">
+      </button>
+      {stale && (
+        <p className="rounded-full bg-bg-elevated/90 px-3 py-1 text-center text-xs text-text-subtle">
           Current notes used {generatedTemplateName ?? "another template"}.
           Regenerate to use {selectedTemplateName}.
         </p>
       )}
-      {error && <p className="text-xs text-red-400">{error}</p>}
+      {error && (
+        <p className="rounded-full bg-bg-elevated/90 px-3 py-1 text-xs text-destructive">{error}</p>
+      )}
     </div>
   );
 }
@@ -1797,10 +1959,10 @@ function TemplatePickerDialog({
                           : "text-text-muted hover:bg-bg-elevated/70 hover:text-text"
                       )}
                     >
-                      <BookOpen className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <BookOpen className="h-3.5 w-3.5 shrink-0 text-ai" />
                       <span className="min-w-0 flex-1 truncate">{template.name}</span>
                       {selectedTemplateId === template.id && (
-                        <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                        <Check className="h-3.5 w-3.5 shrink-0 text-ai" />
                       )}
                     </button>
                   ))}
@@ -1812,7 +1974,7 @@ function TemplatePickerDialog({
         <section className="min-w-0 flex-1 overflow-y-auto p-6">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <p className="text-xs font-medium text-emerald-400">{preview.category}</p>
+              <p className="text-xs font-medium text-ai">{preview.category}</p>
               <h3 className="mt-1 text-2xl font-semibold tracking-normal text-text">
                 {preview.name}
               </h3>
@@ -1912,7 +2074,7 @@ function EnhancedMarkdown({ markdown }: { markdown: string }) {
             <a className="text-text underline decoration-border-strong underline-offset-4 hover:decoration-text-muted" {...props} />
           ),
           input: ({ node: _node, ...props }) => (
-            <input className="mr-2 align-middle accent-emerald-500" {...props} />
+            <input className="mr-2 align-middle accent-ai" {...props} />
           ),
         }}
       >

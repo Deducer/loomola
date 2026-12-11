@@ -659,11 +659,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         ? createPortal(renderOverlay(videoEl), videoWrapper)
         : null}
       {error && (
-        <div className="mt-2 flex items-center gap-3 rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm">
+        <div className="mt-2 flex items-center gap-3 rounded border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
           <span className="opacity-80">Playback interrupted ({error}).</span>
           <button
             onClick={retry}
-            className="rounded bg-red-500/80 px-2 py-1 text-xs text-white"
+            className="rounded bg-destructive/80 px-2 py-1 text-xs text-white"
           >
             Retry
           </button>

@@ -8,11 +8,11 @@ const badgeVariants = cva(
     variants: {
       variant: {
         neutral: "bg-bg-elevated text-text-muted",
-        ready: "bg-emerald-500/15 text-emerald-400",
-        processing: "bg-amber-500/15 text-amber-400",
-        transcribing: "bg-amber-500/15 text-amber-400",
-        uploading: "bg-blue-500/15 text-blue-400",
-        failed: "bg-red-500/15 text-red-400",
+        ready: "bg-success/15 text-success",
+        processing: "bg-warning/15 text-warning",
+        transcribing: "bg-warning/15 text-warning",
+        uploading: "bg-accent/15 text-accent",
+        failed: "bg-destructive/15 text-destructive",
         accent: "bg-accent/15 text-accent",
       },
     },

@@ -445,7 +445,7 @@ function MergeBar({
           </Button>
         </div>
         {error && (
-          <p className="text-xs text-red-500 md:absolute md:right-4 md:top-1">
+          <p className="text-xs text-destructive md:absolute md:right-4 md:top-1">
             {error}
           </p>
         )}

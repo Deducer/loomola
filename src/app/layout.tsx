@@ -1,9 +1,19 @@
 import type { Metadata } from "next";
-import { GeistSans } from "geist/font/sans";
+import { Inter, Newsreader } from "next/font/google";
 import { GeistMono } from "geist/font/mono";
 import { ThemeProvider } from "next-themes";
 import { ThemedToaster } from "@/components/ui/themed-toaster";
 import "./globals.css";
+
+// Same faces as the desktop app (design/tokens.json → font): Inter for text,
+// Newsreader for note titles and display headings.
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
+const newsreader = Newsreader({
+  subsets: ["latin"],
+  variable: "--font-newsreader",
+  display: "swap",
+  weight: ["400", "500"],
+});
 
 export const metadata: Metadata = {
   title: "loomola",
@@ -41,12 +51,12 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${GeistSans.variable} ${GeistMono.variable}`}
+      className={`${inter.variable} ${newsreader.variable} ${GeistMono.variable}`}
     >
       <body>
         <ThemeProvider
           attribute="class"
-          defaultTheme="dark"
+          defaultTheme="system"
           enableSystem
           disableTransitionOnChange
         >

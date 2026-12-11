@@ -139,7 +139,7 @@ export function CommentItem({
           className="min-w-0 flex-1 truncate text-left hover:text-text"
           title="Show resolved comment"
         >
-          <Check className="mr-1 inline h-3 w-3 text-emerald-500" />
+          <Check className="mr-1 inline h-3 w-3 text-success" />
           {thread.commenterName}: {thread.body}
         </button>
         <span className="font-mono text-[11px]">{time}</span>
@@ -210,7 +210,7 @@ export function CommentItem({
               disabled={resolving}
               aria-label={resolved ? "Reopen comment" : "Resolve comment"}
               title={resolved ? "Reopen" : "Resolve"}
-              className={cn("h-7 w-7", resolved && "text-emerald-500")}
+              className={cn("h-7 w-7", resolved && "text-success")}
             >
               {resolved ? <RotateCcw className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
             </Button>

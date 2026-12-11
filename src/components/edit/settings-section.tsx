@@ -120,12 +120,12 @@ export function SettingsSection({
         <div className="rounded-xl border border-border bg-bg-subtle p-3 text-sm">
           <div className="flex items-center gap-3">
             {hasPassword ? (
-              <Lock className="h-4 w-4 text-emerald-400" />
+              <Lock className="h-4 w-4 text-success" />
             ) : (
               <LockOpen className="h-4 w-4 text-text-subtle" />
             )}
             <span className="text-text-muted">Password</span>
-            <span className={hasPassword ? "text-emerald-400" : "text-text-subtle"}>
+            <span className={hasPassword ? "text-success" : "text-text-subtle"}>
               {hasPassword ? "on" : "off"}
             </span>
             <div className="ml-auto flex items-center gap-2">

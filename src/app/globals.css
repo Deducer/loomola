@@ -1,4 +1,7 @@
 @import "tailwindcss";
+/* Colour, radius and spacing values: generated from design/tokens.json
+   (shared with the desktop app). Run `npm run tokens` after editing it. */
+@import "./tokens.css";
 
 /* Bind Tailwind's `dark:` variant to next-themes' .dark class instead
    of the default prefers-color-scheme media query. Without this the
@@ -17,18 +20,22 @@
 @custom-variant touch (@media (hover: none));
 
 @theme {
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-inter);
+  --font-serif: var(--font-newsreader);
   --font-mono: var(--font-geist-mono);
 
-  --radius-sm: 4px;
-  --radius: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  /* Desktop's DSRadius scale (6 / 10 / 14 / 20), with 8 for plain `rounded`. */
+  --radius-sm: var(--ds-radius-sm);
+  --radius: 8px;
+  --radius-md: var(--ds-radius-md);
+  --radius-lg: var(--ds-radius-lg);
+  --radius-xl: var(--ds-radius-xl);
 
   --color-bg: var(--bg);
   --color-bg-subtle: var(--bg-subtle);
   --color-bg-elevated: var(--bg-elevated);
+  --color-bg-raised: var(--bg-raised);
+  --color-bg-sidebar: var(--bg-sidebar);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
   --color-text: var(--text);
@@ -37,6 +44,10 @@
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-fg: var(--accent-fg);
+  --color-accent-muted: var(--accent-muted);
+  --color-ai: var(--ai);
+  --color-ai-muted: var(--ai-muted);
+  --color-recording: var(--recording);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-destructive: var(--destructive);
@@ -62,47 +73,10 @@
   }
 }
 
-:root {
-  /* Dark theme (default) */
-  --bg: #09090b;
-  --bg-subtle: #18181b;
-  --bg-elevated: #27272a;
-  --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --text: #fafafa;
-  --text-muted: #a1a1aa;
-  --text-subtle: #71717a;
-  --accent: #8b5cf6;
-  --accent-hover: #7c3aed;
-  --accent-fg: #ffffff;
-  --success: #10b981;
-  --warning: #f59e0b;
-  --destructive: #ef4444;
-  --destructive-fg: #ffffff;
-}
-
-:root.light {
-  --bg: #ffffff;
-  --bg-subtle: #fafafa;
-  --bg-elevated: #f4f4f5;
-  --border: rgba(0, 0, 0, 0.08);
-  --border-strong: rgba(0, 0, 0, 0.14);
-  --text: #09090b;
-  --text-muted: #52525b;
-  --text-subtle: #71717a;
-  --accent: #7c3aed;
-  --accent-hover: #6d28d9;
-  --accent-fg: #ffffff;
-  --success: #059669;
-  --warning: #d97706;
-  --destructive: #dc2626;
-  --destructive-fg: #ffffff;
-}
-
 html, body {
   background: var(--bg);
   color: var(--text);
-  font-family: var(--font-geist-sans, ui-sans-serif, system-ui, sans-serif);
+  font-family: var(--font-inter, ui-sans-serif, system-ui, sans-serif);
   -webkit-font-smoothing: antialiased;
 }
 

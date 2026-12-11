@@ -256,7 +256,7 @@ function DictionaryGroup({
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
             <p className="truncate text-sm font-medium text-text">{canonical.term}</p>
           </div>
           <p className="mt-1 text-xs text-text-subtle">
@@ -311,7 +311,7 @@ function DictionaryRow({
     <div className="flex items-center justify-between gap-4 px-4 py-3">
       <div className="min-w-0">
         <p className="truncate text-sm font-medium text-text">{term}</p>
-        <p className="mt-1 text-xs text-red-400">{label}</p>
+        <p className="mt-1 text-xs text-destructive">{label}</p>
       </div>
       <DeleteTermButton disabled={busy} onClick={onDelete} label={`Delete ${term}`} />
     </div>

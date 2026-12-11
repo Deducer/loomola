@@ -108,7 +108,7 @@ export function FolderSuggestionPill({
       <button
         type="button"
         onClick={handleAccept}
-        className="flex h-5 w-5 items-center justify-center rounded-full text-emerald-400 transition-colors hover:bg-emerald-500/15 disabled:opacity-50"
+        className="flex h-5 w-5 items-center justify-center rounded-full text-success transition-colors hover:bg-success/15 disabled:opacity-50"
         disabled={phase !== "idle"}
         aria-label={`Move to ${suggestedFolderName}`}
         title={`Move to ${suggestedFolderName}`}
@@ -118,7 +118,7 @@ export function FolderSuggestionPill({
       <button
         type="button"
         onClick={handleDismiss}
-        className="flex h-5 w-5 items-center justify-center rounded-full text-text-subtle transition-colors hover:bg-bg-subtle hover:text-red-400 disabled:opacity-50"
+        className="flex h-5 w-5 items-center justify-center rounded-full text-text-subtle transition-colors hover:bg-bg-subtle hover:text-destructive disabled:opacity-50"
         disabled={phase !== "idle"}
         aria-label="Dismiss folder suggestion"
         title="Dismiss"

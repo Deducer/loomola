@@ -63,7 +63,7 @@ export function RevealTokenButton() {
         >
           Hide
         </button>
-        {error ? <span className="text-sm text-red-600">{error}</span> : null}
+        {error ? <span className="text-sm text-destructive">{error}</span> : null}
       </div>
     </div>
   );

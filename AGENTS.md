@@ -100,6 +100,7 @@ Stage 1 (M1–M11) + Stages 1.5–1.10 + 1.99 + Stage 2 (Granola-alt G-M1–M17)
 - **Tests:** unit must pass. E2E requires the dev server running + `TEST_CREATOR_*` env vars.
 - **Polymorphic media:** `media_objects.type` is `'video' | 'audio'`. Preserve this abstraction — it's what lets future audio products share infra.
 - **Code style:** existing surface uses CSS-var tokens (`--accent`, `--text`, `--bg-subtle`, etc.) — don't introduce ad-hoc hex colors. Components follow `class-variance-authority` for variant systems where useful.
+- **Web and desktop parity:** colours, radii and spacing for both apps come from `design/tokens.json` (`npm run tokens` regenerates `src/app/tokens.css` and `DSTokens.generated.swift`; `npm test` fails if either is stale). Use token classes, never raw palette classes like `text-emerald-400`. Desktop leads the note page, home and sidebar; web leads the share page, edit page and brands. Port a change to the other app in the same change or file the port. Rules and the note-page shape: [`docs/design/parity.md`](docs/design/parity.md).
 
 ## Security posture
 

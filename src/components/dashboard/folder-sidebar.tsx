@@ -10,6 +10,7 @@ import {
   Inbox,
   Layers,
   Pencil,
+  Star,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -64,6 +65,14 @@ export function FolderSidebar({
   const router = useRouter();
   const params = useSearchParams();
   const tree = useMemo(() => buildTree(folders), [folders]);
+  // Pinned spaces, set from the desktop sidebar (Stage 15).
+  const favorites = useMemo(
+    () =>
+      folders
+        .filter((folder) => folder.isFavorite)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [folders]
+  );
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [creatingParentId, setCreatingParentId] = useState<
     string | null | undefined
@@ -93,7 +102,7 @@ export function FolderSidebar({
   const p = new URLSearchParams(params.toString());
 
   return (
-    <aside className="hidden w-60 shrink-0 flex-col gap-1 border-r border-border px-3 py-4 text-sm md:flex">
+    <aside className="hidden w-56 shrink-0 flex-col gap-1 border-r border-border bg-bg-sidebar px-3 py-4 text-sm md:flex">
       <SidebarLink
         icon={<Layers className="h-4 w-4" />}
         label={allLabel}
@@ -119,8 +128,31 @@ export function FolderSidebar({
         <span className="truncate">Unfiled</span>
       </button>
 
+      {favorites.length > 0 && (
+        <>
+          <div className="mt-4 px-2 text-[11px] font-semibold uppercase tracking-wider text-text-subtle">
+            Favorites
+          </div>
+          {favorites.map((folder) => (
+            <SidebarLink
+              key={folder.id}
+              icon={
+                folder.icon ? (
+                  <span className="w-4 text-center leading-none">{folder.icon}</span>
+                ) : (
+                  <Star className="h-4 w-4" />
+                )
+              }
+              label={folder.name}
+              active={currentFolderId === folder.id}
+              onClick={() => goto(router, p, { folder: folder.id })}
+            />
+          ))}
+        </>
+      )}
+
       <div className="mt-4 flex items-center justify-between px-2 text-[11px] font-semibold uppercase tracking-wider text-text-subtle">
-        Folders
+        Spaces
         <Button
           variant="ghost"
           size="icon"

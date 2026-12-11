@@ -58,7 +58,7 @@ export function ExtensionStatusPill() {
       className={
         "fixed bottom-4 right-4 z-50 inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs " +
         (installed
-          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+          ? "border-success/40 bg-success/10 text-success"
           : "border-border-strong bg-bg-elevated text-text-muted")
       }
       title={
@@ -71,7 +71,7 @@ export function ExtensionStatusPill() {
         aria-hidden="true"
         className={
           "h-1.5 w-1.5 rounded-full " +
-          (installed ? "bg-emerald-400" : "bg-text-subtle")
+          (installed ? "bg-success" : "bg-text-subtle")
         }
       />
       {installed

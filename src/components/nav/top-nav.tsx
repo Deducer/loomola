@@ -20,7 +20,7 @@ type Props = {
 
 export function TopNav({ userEmail, activePath, granolaEnabled = false }: Props) {
   const items = [
-    { href: "/", label: "Recordings", key: "recordings" as const },
+    { href: "/", label: "Home", key: "recordings" as const },
     { href: "/brands", label: "Brands", key: "brands" as const },
     ...(granolaEnabled
       ? [
