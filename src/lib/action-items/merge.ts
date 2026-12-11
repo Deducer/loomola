@@ -23,7 +23,7 @@ export function mergeGenerated(
   generated: GeneratedItem[],
   finalized: boolean
 ): { deleteIds: string[]; insert: GeneratedItem[] } {
-  // A finalised meeting is the record. Regenerating its notes changes nothing here.
+  // A finalized meeting is the record. Regenerating its notes changes nothing here.
   if (finalized) return { deleteIds: [], insert: [] };
   const kept = existing.filter((row) => !untouched(row));
   const taken = new Set(kept.map((row) => normText(row.text)));

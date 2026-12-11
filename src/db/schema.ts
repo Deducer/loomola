@@ -261,7 +261,7 @@ export const mediaObjects = pgTable("media_objects", {
     withTimezone: true,
   }),
   obsidianSyncedAt: timestamp("obsidian_synced_at", { withTimezone: true }),
-  // Set when the owner finalises this meeting's action items; null = not reviewed.
+  // Set when the owner finalizes this meeting's action items; null = not reviewed.
   actionsFinalizedAt: timestamp("actions_finalized_at", { withTimezone: true }),
   sourceContextHint: text("source_context_hint"),
   // AI-suggested folder. Populated by the suggest_folder pg-boss job after
@@ -808,7 +808,7 @@ export const webhookNonces = pgTable(
 );
 
 // One reviewable action item. `ai_outputs.action_items` is the pipeline's raw
-// output; these rows are what the owner approves, edits and finalises.
+// output; these rows are what the owner approves, edits and finalizes.
 export const actionItems = pgTable(
   "action_items",
   {

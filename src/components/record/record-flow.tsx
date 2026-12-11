@@ -307,7 +307,7 @@ export function RecordFlow({ brands }: { brands: BrandProfile[] }) {
         .catch(() => {});
       dispatch({
         type: "error",
-        message: `Failed to finalise recording: ${String(err)}`,
+        message: `Failed to finalize recording: ${String(err)}`,
       });
       return;
     }

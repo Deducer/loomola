@@ -5,7 +5,7 @@ import { finalized, itemDto, notFound, ownedNote } from "./shared";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** The note's reviewable action items. After finalising, only approved ones. */
+/** The note's reviewable action items. After finalizing, only approved ones. */
 export async function GET(request: Request, { params }: Ctx) {
   const note = await ownedNote(request, params);
   if (!note) return notFound();

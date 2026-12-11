@@ -44,7 +44,7 @@ export function RecordingHud({
       <p className="max-w-md text-center text-sm text-text-muted">
         Recording in progress. Your camera bubble is the floating circle —
         drag it anywhere on screen. Click stop below or end screen sharing
-        from the browser bar to finalise the recording.
+        from the browser bar to finalize the recording.
       </p>
       <Button onClick={onStop} variant="destructive" size="lg">
         Stop recording

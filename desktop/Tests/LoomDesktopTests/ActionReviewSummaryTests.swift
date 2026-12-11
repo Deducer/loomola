@@ -11,7 +11,7 @@ final class ActionReviewSummaryTests: XCTestCase {
         XCTAssertEqual(s.bulkTitle, "Approve all (2)")
         XCTAssertEqual(s.bulkIds, ["a", "c"])
         XCTAssertEqual(s.headline, "2 to review")
-        XCTAssertEqual(s.finaliseTitle, "Finalise (1)")
+        XCTAssertEqual(s.finalizeTitle, "Finalize (1)")
     }
 
     func testOffersApproveMineOnceItemsAreAttributed() {
@@ -24,14 +24,14 @@ final class ActionReviewSummaryTests: XCTestCase {
         XCTAssertNil(ActionReviewSummary(finalized: false, items: [item("b", "suggested", mine: false)]).bulkTitle)
     }
 
-    func testFinaliseSaysWhenNothingWillBeKept() {
+    func testFinalizeSaysWhenNothingWillBeKept() {
         let s = ActionReviewSummary(finalized: false, items: [item("a", "suggested")])
-        XCTAssertEqual(s.finaliseTitle, "Finalise with none")
+        XCTAssertEqual(s.finalizeTitle, "Finalize with none")
     }
 
-    func testFinalisedListIsLocked() {
+    func testFinalizedListIsLocked() {
         let s = ActionReviewSummary(finalized: true, items: [item("a", "approved")])
-        XCTAssertEqual(s.headline, "1 action, finalised")
+        XCTAssertEqual(s.headline, "1 action, finalized")
         XCTAssertEqual(s.waiting, 0)
         XCTAssertNil(s.bulkTitle)
     }

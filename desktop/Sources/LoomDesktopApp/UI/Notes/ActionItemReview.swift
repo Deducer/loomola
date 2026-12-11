@@ -1,7 +1,7 @@
 import SwiftUI
 
 // Action item review: approve, edit, delete and add a meeting's action
-// items in the note, then Finalise. Server: /api/notes/:id/action-items.
+// items in the note, then Finalize. Server: /api/notes/:id/action-items.
 
 struct ActionReviewItem: Decodable, Equatable, Identifiable, Sendable {
     let id: String
@@ -53,14 +53,14 @@ struct ActionReviewSummary: Equatable {
     }
 
     var headline: String {
-        if finalized { return approved == 1 ? "1 action, finalised" : "\(approved) actions, finalised" }
+        if finalized { return approved == 1 ? "1 action, finalized" : "\(approved) actions, finalized" }
         if waiting > 0 { return waiting == 1 ? "1 to review" : "\(waiting) to review" }
-        return "Ready to finalise"
+        return "Ready to finalize"
     }
 
-    /// Finalising says exactly what will be kept.
-    var finaliseTitle: String {
-        approved == 0 ? "Finalise with none" : "Finalise (\(approved))"
+    /// Finalizing says exactly what will be kept.
+    var finalizeTitle: String {
+        approved == 0 ? "Finalize with none" : "Finalize (\(approved))"
     }
 }
 
@@ -193,7 +193,7 @@ struct ActionReviewPanel: View {
             }
 
             if !summary.finalized {
-                Text("Nothing leaves this note until you finalise. Unticked items are dropped.")
+                Text("Nothing leaves this note until you finalize. Unticked items are dropped.")
                     .font(DSFont.Body.sm())
                     .foregroundStyle(DSColor.Text.tertiary)
             }
@@ -204,14 +204,23 @@ struct ActionReviewPanel: View {
 
             if !summary.finalized {
                 HStack(spacing: DSSpacing.sm) {
-                    TextField("Add an action item", text: $draft)
-                        .textFieldStyle(.plain)
-                        .font(DSFont.Body.md())
-                        .onSubmit { model.add(draft); draft = "" }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous).fill(DSColor.Bg.surface.opacity(0.52)))
-                    PrimaryButton(summary.finaliseTitle, isLoading: model.busy) { model.finalize() }
+                    HStack(spacing: DSSpacing.sm) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(DSColor.Text.tertiary)
+                        TextField("Add your own action item, then press Return", text: $draft)
+                            .textFieldStyle(.plain)
+                            .font(DSFont.Body.md())
+                            .onSubmit(addDraft)
+                        if canAdd {
+                            SecondaryButton("Add", action: addDraft)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, canAdd ? 4 : 8)
+                    .background(RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous).fill(DSColor.Bg.surface.opacity(0.52)))
+                    .overlay { RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous).strokeBorder(DSColor.Border.subtle.opacity(0.64), lineWidth: 1) }
+                    PrimaryButton(summary.finalizeTitle, isLoading: model.busy) { model.finalize() }
                 }
             }
 
@@ -221,6 +230,15 @@ struct ActionReviewPanel: View {
         }
         .padding(.top, DSSpacing.sm)
         .disabled(model.busy)
+    }
+
+    /// The server needs at least 3 characters.
+    private var canAdd: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).count >= 3 }
+
+    private func addDraft() {
+        guard canAdd else { return }
+        model.add(draft)
+        draft = ""
     }
 
     @ViewBuilder
@@ -305,6 +323,6 @@ struct ActionsToReviewChip: View {
         .padding(.vertical, 1)
         .background(Capsule().fill(DSColor.State.warning.opacity(0.14)))
         .fixedSize()
-        .help("Action items from this meeting are waiting for your review. Nothing is sent on until you finalise.")
+        .help("Action items from this meeting are waiting for your review. Nothing is sent on until you finalize.")
     }
 }

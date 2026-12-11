@@ -57,7 +57,7 @@ export type RecentMediaItem = {
   attendees: Array<{ id: string; name: string; email: string | null }>;
   /// Transcription finished and heard nothing (see isNoSpeechTranscript).
   noSpeech: boolean;
-  /// Suggested action items the owner has not reviewed yet (0 once finalised).
+  /// Suggested action items the owner has not reviewed yet (0 once finalized).
   actionsToReview: number;
   /// Version stack (Stage 25): only the latest version is listed; these say
   /// how many the stack holds and which one this is.

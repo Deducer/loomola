@@ -81,7 +81,7 @@ export async function addActionItemRow(mediaObjectId: string, ownerId: string, t
   });
 }
 
-/** Edits and approve / reject. Refused once the meeting is finalised. */
+/** Edits and approve / reject. Refused once the meeting is finalized. */
 export async function patchActionItemRow(mediaObjectId: string, itemId: string, patch: ActionItemPatch): Promise<ActionItemRow | "finalized" | null> {
   return db.transaction(async (tx) => {
     const [media] = await tx
