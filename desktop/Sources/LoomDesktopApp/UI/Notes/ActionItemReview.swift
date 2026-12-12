@@ -170,6 +170,16 @@ struct ActionReviewPanel: View {
     @State private var draft = ""
     @State private var editingId: String?
     @State private var editText = ""
+    @FocusState private var editFocused: Bool
+
+    /// Saves the open edit. Called on Return, when the field loses focus (clicking
+    /// elsewhere), and before another row starts editing, so an edit is never
+    /// silently dropped. Escape is the only way to discard one.
+    private func commitEdit(_ only: String? = nil) {
+        guard let id = editingId, only == nil || only == id else { return }
+        editingId = nil
+        if let item = model.items.first(where: { $0.id == id }) { model.rename(item, to: editText) }
+    }
 
     var body: some View {
         let summary = model.summary
@@ -257,7 +267,10 @@ struct ActionReviewPanel: View {
                 TextField("Action item", text: $editText)
                     .textFieldStyle(.plain)
                     .font(DSFont.Body.md())
-                    .onSubmit { model.rename(item, to: editText); editingId = nil }
+                    .focused($editFocused)
+                    .onAppear { editFocused = true }
+                    .onSubmit { commitEdit(item.id) }
+                    .onChange(of: editFocused) { _, focused in if !focused { commitEdit(item.id) } }
                     .onExitCommand { editingId = nil }
             } else {
                 Text(verbatim: item.text)
@@ -266,7 +279,7 @@ struct ActionReviewPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
-                    .onTapGesture { if !locked { editText = item.text; editingId = item.id } }
+                    .onTapGesture { if !locked { commitEdit(); editText = item.text; editingId = item.id } }
                     .help(locked ? "" : "Click to edit")
             }
 

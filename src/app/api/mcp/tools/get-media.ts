@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod/v4";
+import { listActionItemRows } from "@/db/queries/action-item-rows";
 import { listNoteAttachmentsForJob } from "@/db/queries/notes";
 import { SCREENSHOT_KIND } from "@/lib/notes/screenshots";
 import { presignGet } from "@/lib/r2/presigned-get";
@@ -16,6 +17,7 @@ const includeSchema = z.enum([
   "comments",
   "attendees",
   "screenshots",
+  "review",
 ]);
 
 const inputSchema = z.object({
@@ -123,6 +125,29 @@ export function registerGetMediaTool(server: McpServer): void {
               body: comment.body,
               createdAt: toIso(comment.createdAt),
             }))
+          : undefined,
+        // The owner's review of the action items (approve / edit / reject, then
+        // Finalize). finalizedAt null = not reviewed yet; downstream syncs should
+        // wait for it. After finalizing, only approved rows are the record.
+        review: include.has("review")
+          ? await (async () => {
+              const { finalizedAt, items } = await listActionItemRows(details.media.id);
+              return {
+                finalizedAt: finalizedAt ? toIso(finalizedAt) : null,
+                items: items.map((row) => ({
+                  id: row.id,
+                  text: row.text,
+                  state: row.state,
+                  origin: row.origin,
+                  edited: row.editedAt !== null,
+                  timestampSec: row.timestampSec,
+                  assigneeLabel: row.assigneeLabel,
+                  isMine: row.isMine,
+                  project: row.project,
+                  dueOn: row.dueOn,
+                })),
+              };
+            })()
           : undefined,
         attendees: include.has("attendees")
           ? details.attendees.map((attendee) => attendee.name)
