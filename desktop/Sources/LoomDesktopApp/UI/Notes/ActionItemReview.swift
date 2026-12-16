@@ -29,6 +29,7 @@ struct ActionHandoff: Decodable, Equatable, Sendable {
 }
 
 struct ActionReviewResponse: Decodable, Equatable, Sendable {
+    let hasReview: Bool?
     let handoff: ActionHandoff?
     let finalizedAt: String?
     let toReview: Int
@@ -44,7 +45,7 @@ struct ActionReviewSummary: Equatable {
     let finalized: Bool
     let approved: Int
     let waiting: Int
-    /// "Approve mine" when the server knows whose items are whose, else "Approve all".
+    /// "Accept mine" when the server knows whose items are whose, else "Accept all".
     let bulkTitle: String?
     let bulkIds: [String]
 
@@ -58,23 +59,23 @@ struct ActionReviewSummary: Equatable {
             bulkTitle = nil
             bulkIds = []
         } else if items.contains(where: { $0.isMine != nil }) {
-            bulkTitle = mine.isEmpty ? nil : "Approve mine (\(mine.count))"
+            bulkTitle = mine.isEmpty ? nil : "Accept mine (\(mine.count))"
             bulkIds = mine.map(\.id)
         } else {
-            bulkTitle = "Approve all (\(suggested.count))"
+            bulkTitle = "Accept all (\(suggested.count))"
             bulkIds = suggested.map(\.id)
         }
     }
 
     var headline: String {
-        if finalized { return approved == 1 ? "1 action, finalized" : "\(approved) actions, finalized" }
+        if finalized { return approved == 1 ? "1 accepted · Review finalized" : "\(approved) accepted · Review finalized" }
         if waiting > 0 { return waiting == 1 ? "1 to review" : "\(waiting) to review" }
         return "Ready to finalize"
     }
 
     /// Finalizing says exactly what will be kept.
     var finalizeTitle: String {
-        approved == 0 ? "Finalize with none" : "Finalize (\(approved))"
+        approved == 0 ? "Finalize without items" : "Finalize review (\(approved))"
     }
 }
 
@@ -88,11 +89,14 @@ final class ActionReviewModel: ObservableObject {
     /// Bumped after anything that changes the home list's "to review" count.
     @Published private(set) var changeCount = 0
 
+    @Published private(set) var removed: [ActionReviewItem] = []
+    @Published private(set) var confirmation = 0
+    @Published private var hasReview = false
     private var mediaId: String?
     private var backend: BackendClient?
 
     /// Old meetings and older servers have no rows: the note keeps its read-only list.
-    var isActive: Bool { finalized || !items.isEmpty }
+    var isActive: Bool { finalized || hasReview || !items.isEmpty || !removed.isEmpty }
     var summary: ActionReviewSummary { ActionReviewSummary(finalized: finalized, items: items) }
 
     private var request = 0
@@ -100,11 +104,17 @@ final class ActionReviewModel: ObservableObject {
     func load(mediaId: String?, backend: BackendClient?) async {
         request += 1
         let version = request
-        if mediaId != self.mediaId { items = []; handoff = nil; finalized = false; errorMessage = nil }
+        if mediaId != self.mediaId { items = []; removed = []; hasReview = false; handoff = nil; finalized = false; errorMessage = nil }
         self.mediaId = mediaId
         self.backend = backend
         guard let mediaId, let backend else { return }
         guard let response = try? await backend.getActionReview(mediaId: mediaId), self.mediaId == mediaId, request == version else { return }
+        hasReview = response.hasReview ?? !response.items.isEmpty
+        if response.finalizedAt != nil { removed = [] }
+        else {
+            let visible = Set(response.items.map(\.id))
+            removed.removeAll { visible.contains($0.id) }
+        }
         handoff = response.handoff
         items = response.items
         finalized = response.finalizedAt != nil
@@ -137,7 +147,19 @@ final class ActionReviewModel: ObservableObject {
     func remove(_ item: ActionReviewItem) {
         run { backend, mediaId in
             _ = try await backend.setActionItemState(mediaId: mediaId, itemId: item.id, state: "rejected")
+            guard self.mediaId == mediaId else { return }
+            self.removed.append(item)
             self.items.removeAll { $0.id == item.id }
+        }
+    }
+
+    func undoRemoval() {
+        guard let item = removed.last else { return }
+        run { backend, mediaId in
+            _ = try await backend.setActionItemState(mediaId: mediaId, itemId: item.id, state: item.state)
+            guard self.mediaId == mediaId else { return }
+            _ = self.removed.popLast()
+            await self.load(mediaId: mediaId, backend: backend)
         }
     }
 
@@ -160,6 +182,8 @@ final class ActionReviewModel: ObservableObject {
     func finalize() {
         run { backend, mediaId in
             try await backend.finalizeActionItems(mediaId: mediaId)
+            guard self.mediaId == mediaId else { return }
+            self.confirmation += 1
             await self.load(mediaId: mediaId, backend: backend)
         }
     }
@@ -192,10 +216,28 @@ final class ActionReviewModel: ObservableObject {
     }
 }
 
+/// Both metadata fields use 12 pt mono. Reserve the widest value across the list,
+/// including rows missing that field. Very long IDs wrap inside their column.
+struct ActionReviewColumns {
+    let reference: CGFloat
+    let timestamp: CGFloat
+    let compact: Bool
+
+    init(items: [ActionReviewItem], width: CGFloat) {
+        let characters = items.compactMap { $0.externalRef?.count }.max() ?? 0
+        reference = CGFloat(min(22, characters)) * 8
+        let longest = items.compactMap { $0.timestampSec }.max()
+        timestamp = longest.map { CGFloat(ActionReviewPanel.clock($0).count) * 8 } ?? 0
+        compact = width < 512
+    }
+}
+
 struct ActionReviewPanel: View {
     @ObservedObject var model: ActionReviewModel
     let onJump: (Double) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var listWidth: CGFloat = 0
     @State private var draft = ""
     @State private var editingId: String?
     @State private var editText = ""
@@ -230,9 +272,28 @@ struct ActionReviewPanel: View {
                     SecondaryButton(title) { model.approve(ids: summary.bulkIds) }
                 }
             }
+            .overlay(alignment: .bottomLeading) {
+                if !reduceMotion {
+                    Rectangle().fill(DSColor.Accent.primary).frame(height: 1)
+                        .keyframeAnimator(initialValue: CGFloat(0), trigger: model.confirmation) { line, phase in
+                            line.scaleEffect(x: phase, anchor: .leading).opacity(Double(1 - phase))
+                        } keyframes: { _ in
+                            MoveKeyframe(CGFloat(0))
+                            CubicKeyframe(CGFloat(1), duration: 0.55)
+                        }
+                }
+            }
 
             if let delivery = model.handoff {
-                Label(delivery.message, systemImage: delivery.icon)
+                Label {
+                    Text(delivery.message)
+                } icon: {
+                    if delivery.state == "waiting" && !reduceMotion {
+                        ProgressView().controlSize(.small).tint(DSColor.Accent.primary)
+                    } else {
+                        Image(systemName: delivery.icon)
+                    }
+                }
                     .font(DSFont.Body.sm())
                     .foregroundStyle(delivery.state == "blocked" ? DSColor.State.warning : DSColor.Accent.primary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -242,17 +303,31 @@ struct ActionReviewPanel: View {
                         }
                     }
             }
-            if !summary.finalized {
-                Text("Only checked items are kept when you finalize.")
+            if !summary.finalized && !model.items.isEmpty {
+                Text("Check items to accept them for follow-up. Finalizing drops unchecked items.")
                     .font(DSFont.Body.sm())
                     .foregroundStyle(DSColor.Text.tertiary)
             }
 
+            let columns = ActionReviewColumns(items: model.items, width: listWidth)
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(model.items) { item in row(item, locked: summary.finalized) }
+                ForEach(model.items) { item in
+                    row(item, locked: summary.finalized, columns: columns)
+                        .transition(reduceMotion ? .identity : .opacity.combined(with: .scale(scale: 0.97)))
+                }
             }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.removed)
+            .animation(reduceMotion || !summary.finalized ? nil : .easeOut(duration: 0.22), value: model.items.map(\.externalRef))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth = $0 }
 
             if !summary.finalized {
+                if let last = model.removed.last {
+                    HStack {
+                        Text("Removed “\(last.text)”").lineLimit(1).font(DSFont.Body.sm())
+                        Spacer()
+                        SecondaryButton("Undo") { model.undoRemoval() }
+                    }
+                }
                 HStack(spacing: DSSpacing.sm) {
                     HStack(spacing: DSSpacing.sm) {
                         Image(systemName: "plus")
@@ -292,52 +367,58 @@ struct ActionReviewPanel: View {
     }
 
     @ViewBuilder
-    private func row(_ item: ActionReviewItem, locked: Bool) -> some View {
+    private func row(_ item: ActionReviewItem, locked: Bool, columns: ActionReviewColumns) -> some View {
         let approved = item.state == "approved"
-        HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
-            Image(systemName: approved ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(approved ? DSColor.Accent.primary : DSColor.Text.tertiary)
-                .frame(width: 18)
+        HStack(alignment: .center, spacing: DSSpacing.sm) {
+            ZStack {
+                Circle().strokeBorder(DSColor.Text.tertiary, lineWidth: 1)
+                Circle().fill(DSColor.Accent.primary)
+                    .scaleEffect(approved ? 1 : 0)
+                    .animation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.24), value: approved)
+                Path { path in
+                    path.move(to: CGPoint(x: 4, y: 9))
+                    path.addLine(to: CGPoint(x: 8, y: 12))
+                    path.addLine(to: CGPoint(x: 14, y: 6))
+                }
+                .trim(from: 0, to: approved ? 1 : 0)
+                .stroke(DSColor.Accent.onAccent, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15).delay(approved ? 0.08 : 0), value: approved)
+            }
+                .frame(width: 18, height: 18)
                 .contentShape(Rectangle())
                 .overlay { if !locked { ActionHitArea { model.toggle(item) } } }
-                .help(locked ? "" : (approved ? "Untick to drop this item" : "Tick to keep this item"))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(approved ? "Accepted action item" : "Suggested action item")
+                .help(approved ? "Accepted for follow-up" : "Accept this action item")
 
-            if editingId == item.id {
-                TextField("Action item", text: $editText)
-                    .textFieldStyle(.plain)
-                    .font(DSFont.Body.md())
-                    .focused($editFocused)
-                    .onAppear { editFocused = true }
-                    .onSubmit { commitEdit(item.id) }
-                    .onChange(of: editFocused) { _, focused in if !focused { commitEdit(item.id) } }
-                    .onExitCommand { editingId = nil }
-            } else {
-                Text(verbatim: item.text)
-                    .font(DSFont.Body.md())
-                    .foregroundStyle(DSColor.Text.primary.opacity(approved || locked ? 0.9 : 0.66))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture { if !locked { commitEdit(); editText = item.text; editingId = item.id } }
-                    .help(locked ? "" : "Click to edit")
-            }
-
-            if let ref = item.externalRef, !ref.isEmpty {
-                if let raw = item.externalUrl, let url = URL(string: raw), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-                    Link(ref, destination: url).font(DSFont.Body.sm())
+            VStack(alignment: .leading, spacing: 4) {
+                if editingId == item.id {
+                    TextField("Action item", text: $editText)
+                        .textFieldStyle(.plain)
+                        .font(DSFont.Body.md())
+                        .focused($editFocused)
+                        .onAppear { editFocused = true }
+                        .onSubmit { commitEdit(item.id) }
+                        .onChange(of: editFocused) { _, focused in if !focused { commitEdit(item.id) } }
+                        .onExitCommand { editingId = nil }
                 } else {
-                    Text(verbatim: ref).font(DSFont.Body.sm()).foregroundStyle(DSColor.Text.tertiary)
+                    Text(verbatim: item.text)
+                        .font(DSFont.Body.md())
+                        .foregroundStyle(DSColor.Text.primary.opacity(approved || locked ? 0.9 : 0.66))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { if !locked { commitEdit(); editText = item.text; editingId = item.id } }
+                        .help(locked ? "" : "Click to edit")
+                }
+
+                if columns.compact && (item.externalRef != nil || item.timestampSec != nil) {
+                    HStack(spacing: DSSpacing.sm) {
+                        metadata(item, columns: columns)
+                    }
                 }
             }
-            if let seconds = item.timestampSec {
-                Text(Self.clock(seconds))
-                    .font(DSFont.Mono.body())
-                    .foregroundStyle(DSColor.Text.tertiary)
-                    .contentShape(Rectangle())
-                    .overlay { ActionHitArea { onJump(seconds) } }
-                    .help("Open the web note at this moment")
-            }
+            if !columns.compact { metadata(item, columns: columns) }
             if !locked {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .semibold))
@@ -345,7 +426,7 @@ struct ActionReviewPanel: View {
                     .frame(width: 16, height: 16)
                     .contentShape(Rectangle())
                     .overlay { ActionHitArea { model.remove(item) } }
-                    .help("Delete this item")
+                    .help("Remove this item")
             }
         }
         .padding(.horizontal, 10)
@@ -354,7 +435,39 @@ struct ActionReviewPanel: View {
         .overlay { RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous).strokeBorder(DSColor.Border.subtle.opacity(0.64), lineWidth: 1) }
     }
 
-    static func clock(_ seconds: Double) -> String {
+    @ViewBuilder
+    private func metadata(_ item: ActionReviewItem, columns: ActionReviewColumns) -> some View {
+        if columns.reference > 0 {
+            HStack(spacing: 0) {
+                if let ref = item.externalRef, !ref.isEmpty {
+                    if let raw = item.externalUrl, let url = URL(string: raw), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                        Link(ref, destination: url).font(DSFont.Mono.body())
+                            .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(x: 5)))
+                    } else {
+                        Text(verbatim: ref).font(DSFont.Mono.body()).foregroundStyle(DSColor.Text.tertiary)
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: columns.compact ? nil : columns.reference, alignment: .leading)
+            .frame(maxWidth: columns.compact ? .infinity : nil, alignment: .leading)
+        }
+        if columns.timestamp > 0 {
+            HStack(spacing: 0) {
+                if let seconds = item.timestampSec {
+                    Text(Self.clock(seconds))
+                        .font(DSFont.Mono.body())
+                        .foregroundStyle(DSColor.Text.tertiary)
+                        .contentShape(Rectangle())
+                        .overlay { ActionHitArea { onJump(seconds) } }
+                        .help("Open the web note at this moment")
+                }
+            }
+            .frame(width: columns.timestamp, alignment: .trailing)
+        }
+    }
+
+    nonisolated static func clock(_ seconds: Double) -> String {
         let total = max(0, Int(seconds))
         return total >= 3600
             ? String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)

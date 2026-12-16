@@ -12,21 +12,32 @@ final class ActionReviewSummaryTests: XCTestCase {
         XCTAssertEqual(ActionHandoff(message: "", state: "blocked").icon, "exclamationmark.triangle")
     }
 
+    func testColumnsReserveLongestReferenceAndClockIndependently() throws {
+        let json = #"[{"id":"1","text":"Short","origin":"ai","state":"approved","externalRef":"LONGPROJECT-12345"},{"id":"2","text":"Long","origin":"ai","state":"approved","timestampSec":3601}]"#
+        let rows = try JSONDecoder().decode([ActionReviewItem].self, from: Data(json.utf8))
+        let wide = ActionReviewColumns(items: rows, width: 712)
+        XCTAssertEqual(wide.reference, 17 * 8)
+        XCTAssertEqual(wide.timestamp, 7 * 8)
+        XCTAssertFalse(wide.compact)
+        XCTAssertTrue(ActionReviewColumns(items: rows, width: 360).compact)
+        XCTAssertEqual(ActionReviewColumns(items: [], width: 712).reference, 0)
+    }
+
     private func item(_ id: String, _ state: String, mine: Bool? = nil) -> ActionReviewItem {
         .init(id: id, text: "Do \(id)", timestampSec: nil, origin: "ai", state: state, isMine: mine, assigneeLabel: nil, externalRef: nil, externalUrl: nil)
     }
 
     func testOffersApproveAllWhenNobodyIsAttributed() {
         let s = ActionReviewSummary(finalized: false, items: [item("a", "suggested"), item("b", "approved"), item("c", "suggested")])
-        XCTAssertEqual(s.bulkTitle, "Approve all (2)")
+        XCTAssertEqual(s.bulkTitle, "Accept all (2)")
         XCTAssertEqual(s.bulkIds, ["a", "c"])
         XCTAssertEqual(s.headline, "2 to review")
-        XCTAssertEqual(s.finalizeTitle, "Finalize (1)")
+        XCTAssertEqual(s.finalizeTitle, "Finalize review (1)")
     }
 
     func testOffersApproveMineOnceItemsAreAttributed() {
         let s = ActionReviewSummary(finalized: false, items: [item("a", "suggested", mine: true), item("b", "suggested", mine: false)])
-        XCTAssertEqual(s.bulkTitle, "Approve mine (1)")
+        XCTAssertEqual(s.bulkTitle, "Accept mine (1)")
         XCTAssertEqual(s.bulkIds, ["a"])
     }
 
@@ -36,12 +47,12 @@ final class ActionReviewSummaryTests: XCTestCase {
 
     func testFinalizeSaysWhenNothingWillBeKept() {
         let s = ActionReviewSummary(finalized: false, items: [item("a", "suggested")])
-        XCTAssertEqual(s.finalizeTitle, "Finalize with none")
+        XCTAssertEqual(s.finalizeTitle, "Finalize without items")
     }
 
     func testFinalizedListIsLocked() {
         let s = ActionReviewSummary(finalized: true, items: [item("a", "approved")])
-        XCTAssertEqual(s.headline, "1 action, finalized")
+        XCTAssertEqual(s.headline, "1 accepted · Review finalized")
         XCTAssertEqual(s.waiting, 0)
         XCTAssertNil(s.bulkTitle)
     }

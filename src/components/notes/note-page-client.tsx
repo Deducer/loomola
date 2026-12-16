@@ -1100,7 +1100,7 @@ export function NotePageClient({
               <SaveIndicator state={saveState} />
             </div>
             {review.active ? (
-              <ActionItemReview mediaId={mediaId} review={review} onSeek={handleActionItemSeek} />
+              <ActionItemReview key={mediaId} mediaId={mediaId} review={review} onSeek={handleActionItemSeek} />
             ) : (
               showingEnhanced &&
               review.loaded && (

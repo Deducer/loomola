@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRightCircle, CircleCheck, Clock, TriangleAlert, Check, ListChecks, Plus, X } from "lucide-react";
+import { ArrowRightCircle, CircleCheck, LoaderCircle, TriangleAlert, Check, ListChecks, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { reviewSummary, safeExternalUrl, type ReviewItem } from "@/lib/action-items/review-summary";
@@ -12,7 +12,7 @@ import { reviewSummary, safeExternalUrl, type ReviewItem } from "@/lib/action-it
 // existed have none; then `onInactive` lets the page fall back to the raw list.
 
 type Handoff = { message: string; state: "waiting" | "blocked" | "complete" | "review" };
-type Loaded = { handoff?: Handoff | null; finalized: boolean; items: ReviewItem[] };
+type Loaded = { hasReview?: boolean; handoff?: Handoff | null; finalized: boolean; items: ReviewItem[] };
 
 function clock(seconds: number): string {
   const s = Math.floor(seconds);
@@ -32,9 +32,9 @@ export function useActionReview(mediaId: string) {
     try {
       const res = await fetch(`/api/notes/${mediaId}/action-items`, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
-      const body = (await res.json()) as { handoff?: Handoff | null; finalizedAt: string | null; items: ReviewItem[] };
+      const body = (await res.json()) as { hasReview?: boolean; handoff?: Handoff | null; finalizedAt: string | null; items: ReviewItem[] };
       if (request.current !== version) return;
-      setData({ handoff: body.handoff, finalized: body.finalizedAt !== null, items: body.items });
+      setData({ hasReview: body.hasReview, handoff: body.handoff, finalized: body.finalizedAt !== null, items: body.items });
     } catch {
       if (!background && request.current === version) setData(null);
     } finally {
@@ -54,7 +54,7 @@ export function useActionReview(mediaId: string) {
     return () => clearInterval(timer);
   }, [watch, load]);
 
-  const active = !!data && (data.finalized || data.items.length > 0);
+  const active = !!data && (data.hasReview || data.finalized || data.items.length > 0);
   return { data, setData, loaded, active, reload: load };
 }
 
@@ -74,20 +74,32 @@ export function ActionItemReview({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
 
+  const [removed, setRemoved] = useState<ReviewItem[]>([]);
+  const lastRemoved = removed.at(-1);
+  const [confirmed, setConfirmed] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  useEffect(() => {
+    if (data?.finalized) setRemoved([]);
+    else setConfirmed(false);
+  }, [data?.finalized]);
+
   if (!data) return null;
   const summary = reviewSummary(data.finalized, data.items);
   const locked = summary.finalized;
   const delivery = data.handoff;
-  const Icon = delivery ? { complete: CircleCheck, waiting: Clock, blocked: TriangleAlert, review: ArrowRightCircle }[delivery.state] : null;
+  const Icon = delivery ? { complete: CircleCheck, waiting: LoaderCircle, blocked: TriangleAlert, review: ArrowRightCircle }[delivery.state] : null;
   const base = `/api/notes/${mediaId}/action-items`;
 
-  async function run(work: () => Promise<Response>) {
+  async function run(work: () => Promise<Response>, saved?: () => void | Promise<void>) {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
       const res = await work();
       if (res.status === 409) setError("These action items are finalized. Reopen them to change them.");
       else if (!res.ok) setError("That didn't save. Try again.");
+      else await saved?.();
     } catch {
       setError("That didn't save. Try again.");
     } finally {
@@ -103,7 +115,10 @@ export function ActionItemReview({
     setData((prev) => prev && { ...prev, items: prev.items.map((item) => (ids.includes(item.id) ? { ...item, state } : item)) });
     void run(async () => {
       let last = new Response(null, { status: 200 });
-      for (const id of ids) last = await patch(id, { state });
+      for (const id of ids) {
+        last = await patch(id, { state });
+        if (!last.ok) break;
+      }
       return last;
     });
   }
@@ -116,9 +131,26 @@ export function ActionItemReview({
     void run(() => patch(item.id, { text }));
   }
 
-  function remove(item: ReviewItem) {
-    setData((prev) => prev && { ...prev, items: prev.items.filter((it) => it.id !== item.id) });
-    void run(() => fetch(`${base}/${item.id}`, { method: "DELETE" }));
+  function remove(item: ReviewItem, row: HTMLElement | null) {
+    void run(() => fetch(`${base}/${item.id}`, { method: "DELETE" }), async () => {
+      if (row && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        const collapse = row.animate([
+          { height: `${row.offsetHeight}px`, opacity: 1 },
+          { opacity: 0, offset: 0.6 },
+          { height: "0px", paddingBlock: 0, borderBlockWidth: 0, opacity: 0 },
+        ], { duration: 200, easing: "ease-out", fill: "forwards" });
+        await collapse.finished.catch(() => {});
+      }
+      setRemoved((stack) => [...stack, item]);
+      setData((prev) => prev && { ...prev, hasReview: true, items: prev.items.filter(it => it.id !== item.id) });
+    });
+  }
+
+  function undo() {
+    if (!lastRemoved) return;
+    void run(() => patch(lastRemoved.id, { state: lastRemoved.state }), () => {
+      setRemoved(stack => stack.slice(0, -1));
+    });
   }
 
   function add() {
@@ -129,8 +161,8 @@ export function ActionItemReview({
   }
 
   return (
-    <section className="mt-10" aria-busy={busy}>
-      <div className="flex flex-wrap items-center gap-2">
+    <section data-review-motion={mounted} className="@container mt-10" aria-busy={busy}>
+      <div className={cn("relative flex flex-wrap items-center gap-2", confirmed && locked && "review-confirmed")}>
         <ListChecks className="h-3.5 w-3.5 text-accent" />
         <h2 className="text-sm font-semibold text-text-muted">Action items</h2>
         <span className={cn("text-sm", summary.waiting > 0 ? "font-semibold text-warning" : "text-text-subtle")}>
@@ -149,27 +181,30 @@ export function ActionItemReview({
       </div>
       {delivery && Icon && (
         <p role="status" className={cn("mt-2 flex items-center gap-2 text-sm", delivery.state === "blocked" ? "text-warning" : "text-accent")}>
-          <Icon className="size-4 shrink-0" aria-hidden />{delivery.message}
+          <Icon className={cn("size-4 shrink-0", delivery.state === "waiting" && "motion-safe:animate-[spin_2s_linear_infinite]")} aria-hidden />{delivery.message}
         </p>
       )}
-      {!locked && (
-        <p className="mt-1 text-sm text-text-subtle">Only checked items are kept when you finalize.</p>
+      {!locked && data.items.length > 0 && (
+        <p className="mt-1 text-sm text-text-subtle">Check items to accept them for follow-up. Finalizing drops unchecked items.</p>
       )}
 
-      <ul className="mt-3 space-y-1">
+      {/* Share intrinsic widths across rows. In compact notes the metadata
+          moves below the text, leaving the checkbox centered on the whole card. */}
+      <ul className="mt-3 grid grid-cols-[auto_minmax(0,1fr)_max-content_auto] gap-y-1 @lg:grid-cols-[auto_minmax(0,1fr)_fit-content(11rem)_max-content_auto]">
         {data.items.map((item) => {
           const approved = item.state === "approved";
           const href = safeExternalUrl(item.externalUrl);
           return (
-            <li key={item.id} className="flex items-start gap-2 rounded-lg border border-border bg-bg-subtle/50 px-2.5 py-2">
+            <li key={item.id} className="col-span-full grid grid-cols-subgrid items-center rounded-lg border border-border bg-bg-subtle/50 px-2.5 py-2">
               <button
                 type="button"
                 disabled={locked || busy}
                 onClick={() => setState([item.id], approved ? "suggested" : "approved")}
                 aria-pressed={approved}
-                aria-label={approved ? "Untick to drop this item" : "Tick to keep this item"}
+                aria-label={locked ? "Accepted action item" : "Accept action item"}
+                title={approved ? "Accepted for follow-up" : "Accept this action item"}
                 className={cn(
-                  "mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border transition-colors",
+                  "review-check col-start-1 row-start-1 row-end-3 mr-2 @lg:row-end-2 grid size-[18px] place-items-center rounded-full border motion-safe:transition-colors",
                   approved ? "border-accent bg-accent text-accent-fg" : "border-border-strong text-transparent hover:border-accent"
                 )}
               >
@@ -186,7 +221,7 @@ export function ActionItemReview({
                     if (event.key === "Escape") setEditingId(null);
                   }}
                   aria-label="Action item"
-                  className="min-w-0 flex-1 bg-transparent text-[15px] leading-6 text-text outline-none"
+                  className="col-start-2 col-end-4 row-start-1 min-w-0 bg-transparent @lg:col-end-3 text-[15px] leading-6 text-text outline-none"
                 />
               ) : (
                 <button
@@ -197,24 +232,25 @@ export function ActionItemReview({
                     setEditingId(item.id);
                   }}
                   title={locked ? undefined : "Click to edit"}
-                  className={cn("min-w-0 flex-1 text-left text-[15px] leading-6", approved || locked ? "text-text" : "text-text-muted")}
+                  className={cn("col-start-2 col-end-4 row-start-1 min-w-0 text-left text-[15px] leading-6 [overflow-wrap:anywhere] @lg:col-end-3", approved || locked ? "text-text" : "text-text-muted")}
                 >
                   {item.text}
                 </button>
               )}
-              {item.externalRef &&
-                (href ? (
-                  <a href={href} target="_blank" rel="noreferrer" className="mt-0.5 shrink-0 text-xs text-accent hover:underline">
-                    {item.externalRef}
-                  </a>
-                ) : (
-                  <span className="mt-0.5 shrink-0 text-xs text-text-subtle">{item.externalRef}</span>
-                ))}
+              {item.externalRef && (
+                <span className="col-start-2 row-start-2 min-w-0 text-xs tabular-nums text-text-subtle [overflow-wrap:anywhere] @lg:col-start-3 @lg:row-start-1 @lg:pl-3">
+                  {href ? (
+                    <a href={href} target="_blank" rel="noreferrer" className="review-reference inline-block max-w-full text-accent hover:underline">
+                      {item.externalRef}
+                    </a>
+                  ) : item.externalRef}
+                </span>
+              )}
               {item.timestampSec !== null && (
                 <button
                   type="button"
                   onClick={() => onSeek(item.timestampSec ?? 0)}
-                  className="mt-0.5 shrink-0 rounded bg-bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-text-subtle hover:text-accent"
+                  className="col-start-3 row-start-2 ml-3 whitespace-nowrap rounded bg-bg-elevated @lg:col-start-4 @lg:row-start-1 px-1.5 py-0.5 font-mono text-[11px] text-text-subtle hover:text-accent"
                   title="Play from here"
                 >
                   {clock(item.timestampSec)}
@@ -224,9 +260,9 @@ export function ActionItemReview({
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => remove(item)}
-                  aria-label="Delete this item"
-                  className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded text-text-subtle hover:bg-bg-elevated hover:text-text"
+                  onClick={(event) => remove(item, event.currentTarget.closest("li"))}
+                  aria-label="Remove this item"
+                  className="col-start-4 row-start-1 row-end-3 ml-2 @lg:row-end-2 grid size-5 @lg:col-start-5 place-items-center rounded text-text-subtle hover:bg-bg-elevated hover:text-text"
                 >
                   <X className="h-3 w-3" strokeWidth={2.5} />
                 </button>
@@ -235,6 +271,12 @@ export function ActionItemReview({
           );
         })}
       </ul>
+      {!locked && lastRemoved && (
+        <div role="status" className="mt-2 flex items-center gap-2 text-sm text-text-subtle">
+          <span className="min-w-0 flex-1 truncate">Removed “{lastRemoved.text}”</span>
+          <Button size="sm" variant="outline" disabled={busy} onClick={undo}>Undo</Button>
+        </div>
+      )}
 
       {!locked && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -255,7 +297,7 @@ export function ActionItemReview({
               </Button>
             )}
           </label>
-          <Button size="md" disabled={busy} onClick={() => void run(() => fetch(`${base}/finalize`, { method: "POST" }))}>
+          <Button size="md" disabled={busy} onClick={() => void run(() => fetch(`${base}/finalize`, { method: "POST" }), () => setConfirmed(true))}>
             {summary.finalizeTitle}
           </Button>
         </div>

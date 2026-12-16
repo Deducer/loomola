@@ -27,7 +27,7 @@ export const NOTE_ONLY = "Note only";
 type Row = { state: string; project: string | null; externalRef: string | null };
 export function handoff(cfg: Routing | null, created: Date, folder: string | null,
   finalized: Date | null, items: Row[], now = Date.now()) {
-  if (!cfg || created.getTime() < Date.parse(cfg.since)) return null;
+  if (!cfg || !items.length || created.getTime() < Date.parse(cfg.since)) return null;
   const { name, minutes } = cfg;
   const rows = items.filter(r => r.state === "approved");
   const linked = rows.filter(r => r.externalRef && r.externalRef !== NOTE_ONLY).length;
@@ -49,7 +49,7 @@ export function handoff(cfg: Routing | null, created: Date, folder: string | nul
   });
   if (targets.includes(null)) return status(`${name} · Choose a linked project folder`, "blocked");
   const route = `${name} → ${[...new Set(targets)].join(", ")}`;
-  if (!finalized) return status(`${route} · Finalize to queue your approved work`, "review");
+  if (!finalized) return status(`${route} · Finalize to queue your accepted work`, "review");
   const overdue = now - finalized.getTime() > (minutes + 10) * 60000;
   return status([counts, route, overdue ? `${pending.length} unconfirmed · Check sync` :
     `${pending.length} awaiting confirmation · Checks every ${minutes} min`].filter(Boolean).join(" · "),

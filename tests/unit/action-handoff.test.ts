@@ -12,6 +12,7 @@ describe("action handoff", () => {
   it("hides on unconfigured and legacy notes", () => {
     expect(handoff(null, date, "Film", date, [row], now)).toBeNull();
     expect(handoff(cfg, new Date(0), "Film", date, [row], now)).toBeNull();
+    expect(handoff(cfg, date, "Film", null, [], now)).toBeNull();
     expect(handoff(cfg, date, "Film", date, [], now)).toBeNull();
   });
   it("previews the folder and respects project overrides", () => {

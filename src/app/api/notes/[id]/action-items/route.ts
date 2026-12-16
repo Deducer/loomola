@@ -19,6 +19,7 @@ export async function GET(request: Request, { params }: Ctx) {
     {
       finalizedAt: finalizedAt?.toISOString() ?? null,
       handoff: enabled && created ? handoff(cfg, created, folder, finalizedAt, shown) : null,
+      hasReview: items.length > 0,
       toReview: finalizedAt ? 0 : items.filter((item) => item.state === "suggested").length,
       items: shown.map(itemDto),
     },

@@ -34,24 +34,24 @@ export function reviewSummary(finalized: boolean, items: ReviewItem[]): ReviewSu
     if (items.some((item) => item.isMine !== null)) {
       const mine = suggested.filter((item) => item.isMine === true);
       if (mine.length > 0) {
-        bulkTitle = `Approve mine (${mine.length})`;
+        bulkTitle = `Accept mine (${mine.length})`;
         bulkIds = mine.map((item) => item.id);
       }
     } else {
-      bulkTitle = `Approve all (${suggested.length})`;
+      bulkTitle = `Accept all (${suggested.length})`;
       bulkIds = suggested.map((item) => item.id);
     }
   }
   const headline = finalized
     ? approved === 1
-      ? "1 action, finalized"
-      : `${approved} actions, finalized`
+      ? "1 accepted · Review finalized"
+      : `${approved} accepted · Review finalized`
     : waiting > 0
       ? waiting === 1
         ? "1 to review"
         : `${waiting} to review`
       : "Ready to finalize";
-  const finalizeTitle = approved === 0 ? "Finalize with none" : `Finalize (${approved})`;
+  const finalizeTitle = approved === 0 ? "Finalize without items" : `Finalize review (${approved})`;
   return { finalized, approved, waiting, bulkTitle, bulkIds, headline, finalizeTitle };
 }
 

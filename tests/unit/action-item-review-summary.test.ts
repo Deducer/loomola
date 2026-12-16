@@ -6,17 +6,17 @@ function item(id: string, state: ReviewItem["state"], isMine: boolean | null = n
 }
 
 describe("reviewSummary", () => {
-  it("offers Approve all when nobody knows whose items are whose", () => {
+  it("offers Accept all when nobody knows whose items are whose", () => {
     const s = reviewSummary(false, [item("a", "suggested"), item("b", "approved"), item("c", "suggested")]);
-    expect(s.bulkTitle).toBe("Approve all (2)");
+    expect(s.bulkTitle).toBe("Accept all (2)");
     expect(s.bulkIds).toEqual(["a", "c"]);
     expect(s.headline).toBe("2 to review");
-    expect(s.finalizeTitle).toBe("Finalize (1)");
+    expect(s.finalizeTitle).toBe("Finalize review (1)");
   });
 
-  it("offers Approve mine once the server marks ownership", () => {
+  it("offers Accept mine once the server marks ownership", () => {
     const s = reviewSummary(false, [item("a", "suggested", true), item("b", "suggested", false)]);
-    expect(s.bulkTitle).toBe("Approve mine (1)");
+    expect(s.bulkTitle).toBe("Accept mine (1)");
     expect(s.bulkIds).toEqual(["a"]);
   });
 
@@ -27,15 +27,15 @@ describe("reviewSummary", () => {
 
   it("reads as finalized with nothing waiting", () => {
     const s = reviewSummary(true, [item("a", "approved")]);
-    expect(s.headline).toBe("1 action, finalized");
+    expect(s.headline).toBe("1 accepted · Review finalized");
     expect(s.waiting).toBe(0);
     expect(s.bulkTitle).toBeNull();
   });
 
-  it("says Ready to finalize and Finalize with none when everything is decided and nothing kept", () => {
+  it("says Ready to finalize and Finalize without items when everything is decided and nothing kept", () => {
     const s = reviewSummary(false, []);
     expect(s.headline).toBe("Ready to finalize");
-    expect(s.finalizeTitle).toBe("Finalize with none");
+    expect(s.finalizeTitle).toBe("Finalize without items");
   });
 });
 
