@@ -23,7 +23,8 @@ private let coreAudioTapLog = Logger(
 /// this track stays aligned with the mic track.
 final class CoreAudioTapCaptureCoordinator: @unchecked Sendable {
     var onLevel: ((Double) -> Void)?
-    var onPCMBuffer: ((AVAudioPCMBuffer) -> Void)?
+    var recordingClock: RecordingClock?
+    var onPCMBuffer: ((AVAudioPCMBuffer, Double) -> Void)?
 
     private let sampleQueue = DispatchQueue(label: "cloud.dissonance.loom.desktop.core-audio-tap-samples")
     /// Serialises start, stop, rebuilds and property-listener callbacks.
@@ -137,7 +138,7 @@ final class CoreAudioTapCaptureCoordinator: @unchecked Sendable {
         guard let writer, let outputURL else {
             throw CoreAudioTapCaptureError.notRecording
         }
-        _ = try await writer.finish()
+        _ = try await writer.finish(at: recordingClock?.finalDuration)
         coreAudioTapLog.notice("Core Audio Tap system capture stopped")
         return outputURL
     }
@@ -388,7 +389,7 @@ final class CoreAudioTapCaptureCoordinator: @unchecked Sendable {
         let watchdogAction = silenceWatchdog.observe(level: level ?? 0, uptime: now)
         lock.unlock()
 
-        if silence > 0 {
+        if recordingClock == nil, silence > 0 {
             let written = writer.appendSilence(seconds: silence)
             if written + 0.001 < silence {
                 lock.lock()
@@ -402,8 +403,14 @@ final class CoreAudioTapCaptureCoordinator: @unchecked Sendable {
             coreAudioTapLog.notice("system audio gap filled: \(String(format: "%.2f", silence), privacy: .public)s")
         }
 
-        try? writer.append(pcmBuffer)
-        onPCMBuffer?(pcmBuffer)
+        if let recordingClock {
+            guard let position = recordingClock.position(hostStart: hostTimeValid ? audioEnd-duration : nil,
+                                                         duration: duration, arrival: now) else { return }
+            try? writer.append(pcmBuffer, at: position)
+            onPCMBuffer?(pcmBuffer, position)
+        } else {
+            try? writer.append(pcmBuffer)
+        }
         if let level {
             onLevel?(level)
         }

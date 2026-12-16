@@ -16,7 +16,8 @@ private let microphoneCaptureLog = Logger(
 /// Zoom/Meet sound muted or ducked.
 final class MicrophoneCaptureCoordinator: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     var onLevel: ((Double) -> Void)?
-    var onPCMBuffer: ((AVAudioPCMBuffer) -> Void)?
+    var recordingClock: RecordingClock?
+    var onPCMBuffer: ((AVAudioPCMBuffer, Double) -> Void)?
 
     /// Compositor hook. When set, every mic `CMSampleBuffer` is also
     /// forwarded here so the CompositeRecorder can mux mic audio into
@@ -258,7 +259,7 @@ final class MicrophoneCaptureCoordinator: NSObject, AVCaptureAudioDataOutputSamp
             self.captureSession = nil
             if let writer = self.writer {
                 self.writer = nil
-                return try await writer.finish()
+                return try await writer.finish(at: recordingClock?.finalDuration)
             }
             return nil
         }
@@ -294,7 +295,7 @@ final class MicrophoneCaptureCoordinator: NSObject, AVCaptureAudioDataOutputSamp
         }
         // Audio-note flow: finalize and return the file. Composite flow
         // has no file — nil.
-        return try await writerToFinish?.finish()
+        return try await writerToFinish?.finish(at: recordingClock?.finalDuration)
     }
 
     func captureOutput(
@@ -389,7 +390,7 @@ final class MicrophoneCaptureCoordinator: NSObject, AVCaptureAudioDataOutputSamp
             : 0
         gapTracker.markBuffer(uptime: audioEnd, pausedTotal: pausedNow)
         gapLock.unlock()
-        if silence > 0, let writer {
+        if recordingClock == nil, silence > 0, let writer {
             let written = writer.appendSilence(seconds: silence)
             if written + 0.001 < silence {
                 // Keep the unwritten remainder open for the next buffer and
@@ -417,8 +418,14 @@ final class MicrophoneCaptureCoordinator: NSObject, AVCaptureAudioDataOutputSamp
         // straight to AudioAssetWriter (which uses AVAudioFile and
         // wants PCM directly). No CMSampleBuffer round-trip needed
         // for this path.
-        try? writer?.append(buffer)
-        onPCMBuffer?(buffer)
+        if let recordingClock {
+            guard let position = recordingClock.position(hostStart: time.isHostTimeValid ? audioEnd-duration : nil,
+                                                         duration: duration, arrival: arrival) else { return }
+            try? writer?.append(buffer, at: position)
+            onPCMBuffer?(buffer, position)
+        } else {
+            try? writer?.append(buffer)
+        }
 
         // Composite path: the bubble compositor still consumes
         // CMSampleBuffer, so build one for the callback.

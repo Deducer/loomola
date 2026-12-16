@@ -1,5 +1,7 @@
 "use client";
 
+import { MeetingAgendas } from "@/components/notes/meeting-agenda";
+
 import {
   useCallback,
   useEffect,
@@ -1046,6 +1048,7 @@ export function NotePageClient({
           </div>
         </section>
 
+        {tab === "notes" && <MeetingAgendas key={mediaId} mediaId={mediaId} />}
         {tab === "transcript" ? (
           <section className="mt-4 flex-1">
             {transcriptText.trim() ? (

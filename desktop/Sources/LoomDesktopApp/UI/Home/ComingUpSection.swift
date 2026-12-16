@@ -8,6 +8,8 @@ import SwiftUI
 struct ComingUpSection: View {
     /// Fired when the user clicks an event row; the host starts a note
     /// titled after the event.
+    let backend: BackendClient?
+    @State private var agendas: [MeetingAgenda] = []
     let onStartNote: (CalendarEventCandidate) -> Void
 
     @State private var days: [ComingUpDay] = []
@@ -25,9 +27,18 @@ struct ComingUpSection: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task { load() }
+        .onChange(of: agendas) { _, _ in load() }
+        .task {
+            load()
+            while !Task.isCancelled {
+                if let backend, let latest = try? await backend.agendas() { agendas = latest }
+                do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                load()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             load()
+            Task { if let backend, let latest = try? await backend.agendas() { agendas = latest } }
         }
     }
 
@@ -81,7 +92,12 @@ struct ComingUpSection: View {
 
             VStack(alignment: .leading, spacing: DSSpacing.sm) {
                 ForEach(day.events, id: \.occurrenceIdentifier) { event in
-                    ComingUpEventRow(event: event, onStart: { onStartNote(event) })
+                    ComingUpEventRow(event: event, backend: backend,
+                        agenda: agendas.first { $0.matches(event) },
+                        onSave: { saved in
+                            agendas.removeAll { $0.id == saved.id }
+                            agendas.append(saved)
+                        }, onStart: { onStartNote(event) })
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -100,14 +116,18 @@ struct ComingUpSection: View {
         let now = Date()
         let horizon = now.addingTimeInterval(Double(ComingUpGrouping.horizonDays) * 86_400)
         let events = service.eventsStarting(after: now.addingTimeInterval(-4 * 3600), before: horizon)
-        days = ComingUpGrouping.days(from: events, now: now)
+        days = ComingUpGrouping.days(from: events, now: now, prepared: agendas)
         loaded = true
     }
 }
 
 private struct ComingUpEventRow: View {
     let event: CalendarEventCandidate
+    let backend: BackendClient?
+    let agenda: MeetingAgenda?
+    let onSave: (MeetingAgenda) -> Void
     let onStart: () -> Void
+    @State private var editingAgenda = false
     @State private var hovering = false
 
     var body: some View {
@@ -132,6 +152,17 @@ private struct ComingUpEventRow: View {
             .contentShape(Rectangle())
             .overlay { ActionHitArea(action: onStart) }
             .help("Start a note for this meeting")
+            if let backend {
+                SecondaryButton(agenda == nil ? "Add agenda" : "Review agenda", icon: "list.bullet") {
+                    editingAgenda = true
+                }
+                .sheet(isPresented: $editingAgenda) {
+                    AgendaEditor(event: event, original: agenda, backend: backend) { saved, record in
+                        onSave(saved)
+                        if record { onStart() }
+                    }
+                }
+            }
             // Actions appear on hover, Granola-style: join the call (when
             // the invite has a link) and start a note titled after it.
             if hovering {

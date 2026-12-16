@@ -17,7 +17,7 @@ struct AudioNoteResumeTarget: Equatable, Sendable {
 @MainActor
 final class AudioNoteRecorder {
     var onAudioLevel: ((Double) -> Void)?
-    var onLiveAudioBuffer: ((LiveTranscriptAudioSource, AVAudioPCMBuffer) -> Void)?
+    var onLiveAudioBuffer: ((LiveTranscriptAudioSource, AVAudioPCMBuffer, Double) -> Void)?
 
     private let backend: BackendClient
     private var microphoneCapture: MicrophoneCaptureCoordinator?
@@ -27,15 +27,9 @@ final class AudioNoteRecorder {
     private var activeSystemAudioCaptureMode: SystemAudioCaptureMode?
     private var session: AudioRecordingSession?
 
-    /// Pause/resume bookkeeping. `paused` mirrors the flag both capture
-    /// coordinators carry; `pauseStartedAt` is the wall-clock timestamp
-    /// of the most recent pause (nil when running). `pausedAccumulatedSeconds`
-    /// is total time spent paused this session — subtracted from
-    /// (now - session.startedAt) at upload time so durationSeconds
-    /// matches the actual audio duration on disk.
     private(set) var paused = false
-    private var pauseStartedAt: Date?
-    private var pausedAccumulatedSeconds: TimeInterval = 0
+    private var clock = RecordingClock()
+    private(set) var captureStartedAt = Date()
 
     /// True when a session exists in any state (recording or
     /// post-stop-failure). Used by orphan-rescue to detect that there
@@ -114,14 +108,14 @@ final class AudioNoteRecorder {
         systemAudioCapture?.onLevel = { level in
             audioLevelSink?(level)
         }
-        systemAudioCapture?.onPCMBuffer = { buffer in
-            liveAudioSink?(.systemAudio, buffer)
+        systemAudioCapture?.onPCMBuffer = { buffer, position in
+            liveAudioSink?(.systemAudio, buffer, position)
         }
         coreAudioTapCapture?.onLevel = { level in
             audioLevelSink?(level)
         }
-        coreAudioTapCapture?.onPCMBuffer = { buffer in
-            liveAudioSink?(.systemAudio, buffer)
+        coreAudioTapCapture?.onPCMBuffer = { buffer, position in
+            liveAudioSink?(.systemAudio, buffer, position)
         }
 
         let directory = try Self.createSessionDirectory()
@@ -156,6 +150,10 @@ final class AudioNoteRecorder {
             nextSession.backendSlug = response.slug
         }
         let tracks = nextSession.tracks
+        captureStartedAt = Date()
+        clock = RecordingClock()
+        coreAudioTapCapture?.recordingClock = clock
+        systemAudioCapture?.recordingClock = clock
         session = nextSession
 
         do {
@@ -241,7 +239,7 @@ final class AudioNoteRecorder {
     func pause() {
         guard session != nil, !paused else { return }
         paused = true
-        pauseStartedAt = Date()
+        clock.pause()
         microphoneCapture?.isPaused = true
         coreAudioTapCapture?.isPaused = true
         systemAudioCapture?.isPaused = true
@@ -249,14 +247,19 @@ final class AudioNoteRecorder {
     }
 
     func resume() {
-        guard session != nil, paused, let pauseStartedAt else { return }
-        pausedAccumulatedSeconds += Date().timeIntervalSince(pauseStartedAt)
-        self.pauseStartedAt = nil
+        guard session != nil, paused else { return }
+        clock.resume()
         paused = false
         microphoneCapture?.isPaused = false
         coreAudioTapCapture?.isPaused = false
         systemAudioCapture?.isPaused = false
         systemAudioDeviceCapture?.isPaused = false
+    }
+
+    /// Stop accepting samples at the button press, before the network
+    /// requests that persist notes and drain pending transcription.
+    func freezeCapture() -> Double {
+        clock.stop()
     }
 
     func stopAndUpload() async throws -> CompleteRecordingResponse {
@@ -266,17 +269,9 @@ final class AudioNoteRecorder {
         guard let recordingId = session.backendRecordingId else {
             throw AudioNoteRecorderError.missingBackendRecordingId
         }
-        // If user hits "End & upload" while paused, fold the in-progress
-        // pause into the accumulator before computing duration.
-        if paused, let pauseStartedAt {
-            pausedAccumulatedSeconds += Date().timeIntervalSince(pauseStartedAt)
-            self.pauseStartedAt = nil
-            paused = false
-            microphoneCapture?.isPaused = false
-            coreAudioTapCapture?.isPaused = false
-            systemAudioCapture?.isPaused = false
-            systemAudioDeviceCapture?.isPaused = false
-        }
+        // Freeze both tracks before sequential device shutdown and upload.
+        let recordedSeconds = max(clock.stop(), 1)
+        paused = false
 
         var localFiles: [TrackKind: URL] = [:]
         if session.tracks.contains(.mic) {
@@ -343,8 +338,6 @@ final class AudioNoteRecorder {
             throw AudioNoteRecorderError.noCompletedAudioTracks
         }
 
-        let elapsed = Date().timeIntervalSince(session.startedAt)
-        let recordedSeconds = max(elapsed - pausedAccumulatedSeconds, 1)
         let response = try await backend.complete(
             recordingId: recordingId,
             request: CompleteRecordingRequest(
@@ -355,7 +348,6 @@ final class AudioNoteRecorder {
         try? FileManager.default.removeItem(at: session.directory)
         self.session = nil
         activeSystemAudioCaptureMode = nil
-        pausedAccumulatedSeconds = 0
         return response
     }
 
@@ -388,8 +380,6 @@ final class AudioNoteRecorder {
         try? FileManager.default.removeItem(at: session.directory)
         self.session = nil
         paused = false
-        pauseStartedAt = nil
-        pausedAccumulatedSeconds = 0
     }
 
     private func startMicrophoneCapture(
@@ -411,7 +401,7 @@ final class AudioNoteRecorder {
         let plain = makeMicrophoneCapture(
             audioLevelSink: audioLevelSink,
             liveAudioSink: onLiveAudioBuffer.map { sink in
-                { buffer in sink(.microphone, buffer) }
+                { buffer, time in sink(.microphone, buffer, time) }
             }
         )
         try await plain.startWithTimeout(
@@ -426,12 +416,12 @@ final class AudioNoteRecorder {
         primaryURL: URL,
         deviceID: String,
         audioLevelSink: ((Double) -> Void)?,
-        liveAudioSink: ((LiveTranscriptAudioSource, AVAudioPCMBuffer) -> Void)?
+        liveAudioSink: ((LiveTranscriptAudioSource, AVAudioPCMBuffer, Double) -> Void)?
     ) async throws -> MicrophoneCaptureCoordinator {
         let capture = makeMicrophoneCapture(
             audioLevelSink: audioLevelSink,
             liveAudioSink: liveAudioSink.map { sink in
-                { buffer in sink(.systemAudio, buffer) }
+                { buffer, time in sink(.systemAudio, buffer, time) }
             }
         )
         // A loopback device carrying call audio: never substitute the mic.
@@ -446,14 +436,15 @@ final class AudioNoteRecorder {
 
     private func makeMicrophoneCapture(
         audioLevelSink: ((Double) -> Void)?,
-        liveAudioSink: ((AVAudioPCMBuffer) -> Void)? = nil
+        liveAudioSink: ((AVAudioPCMBuffer, Double) -> Void)? = nil
     ) -> MicrophoneCaptureCoordinator {
         let capture = MicrophoneCaptureCoordinator()
+        capture.recordingClock = clock
         capture.onLevel = { level in
             audioLevelSink?(level)
         }
-        capture.onPCMBuffer = { buffer in
-            liveAudioSink?(buffer)
+        capture.onPCMBuffer = { buffer, position in
+            liveAudioSink?(buffer, position)
         }
         return capture
     }

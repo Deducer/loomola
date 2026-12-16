@@ -15,6 +15,7 @@
 //   node scripts/loomola.mjs resolve <commentId> [--reopen]
 //   node scripts/loomola.mjs delete-comment <commentId>
 //   node scripts/loomola.mjs trash <recording>
+//   node scripts/loomola.mjs agenda <occurrence.json> --by NAME [--project NAME] [--publish] < draft.txt
 //   node scripts/loomola.mjs tools
 //   node scripts/loomola.mjs call <tool> '<json args>'
 //
@@ -26,7 +27,8 @@
 // Server: LOOMOLA_URL (default https://loom.dissonance.cloud).
 
 import { execFileSync } from "node:child_process";
-import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { prepareAgenda } from "./agenda-profile.mjs";
+import { readFileSync, closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import { basename, resolve } from "node:path";
 
 const BASE = (process.env.LOOMOLA_URL ?? "https://loom.dissonance.cloud").replace(/\/$/, "");
@@ -246,6 +248,26 @@ const need = (n, usage) => {
 };
 
 switch (command) {
+  case "agenda": {
+    need(1, "agenda <occurrence.json> --by NAME [--project NAME] [--publish] < draft.txt");
+    const profiled = positional.length === 2;
+    if (positional.length > 2 || (profiled && (flags.by || flags.project)) ||
+        Object.keys(flags).some(key => !["by", "project", "publish"].includes(key)) ||
+        (flags.publish !== undefined && flags.publish !== true))
+      fail("Use one occurrence with --by and optional --project, or profiles.json occurrence.json");
+    let payload;
+    try {
+      const profiles = profiled ? JSON.parse(readFileSync(positional[0], "utf8")).profiles : null;
+      if (profiled && !Array.isArray(profiles)) fail("Expected a profiles array");
+      payload = prepareAgenda(profiles, JSON.parse(readFileSync(positional.at(-1), "utf8")),
+        readFileSync(0, "utf8"), Date.now(), { project: flags.project, preparedBy: flags.by });
+    } catch {
+      fail("Check author, optional profile, calendar occurrence, and nonempty agenda text");
+    }
+    if (flags.publish === true) print(await call("loomola_prepare_agenda", payload));
+    else print({ dryRun: true, project: payload.project, title: payload.title, startsAt: payload.startsAt });
+    break;
+  }
   case "upload":
     need(1, "upload <file> [--title T] [--brand NAME|ID] [--version-of REC] [--wait]");
     await upload(positional[0], flags);
@@ -321,7 +343,7 @@ switch (command) {
     break;
   default:
     process.stderr.write(
-      "usage: node scripts/loomola.mjs <upload|versions|review|brands|set-brand|status|get|comments|comment|resolve|delete-comment|trash|tools|call> ...\n"
+      "usage: node scripts/loomola.mjs <agenda|upload|versions|review|brands|set-brand|status|get|comments|comment|resolve|delete-comment|trash|tools|call> ...\n"
     );
     process.exit(2);
 }

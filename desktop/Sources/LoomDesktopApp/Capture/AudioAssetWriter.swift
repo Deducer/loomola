@@ -38,6 +38,8 @@ final class AudioAssetWriter: @unchecked Sendable {
     /// meter) look healthy.
     struct WriteHealth: Equatable, Sendable {
         var framesWritten: Int64 = 0
+        var paddedFrames: Int64 = 0
+        var overlapFrames: Int64 = 0
         var failedAppends = 0
         var consecutiveFailures = 0
         var lastError: String?
@@ -90,8 +92,8 @@ final class AudioAssetWriter: @unchecked Sendable {
     /// Mic flow: pass the original PCM buffer from the engine tap.
     /// Avoids the CMSampleBuffer round-trip (the tap already gives
     /// us a PCM buffer; AVAudioFile wants a PCM buffer).
-    func append(_ pcmBuffer: AVAudioPCMBuffer) throws {
-        try writePCM(pcmBuffer)
+    func append(_ pcmBuffer: AVAudioPCMBuffer, at position: Double? = nil) throws {
+        try writePCM(pcmBuffer, position: position)
     }
 
     /// System-audio flow: SCStream hands us CMSampleBuffer, so we
@@ -120,6 +122,10 @@ final class AudioAssetWriter: @unchecked Sendable {
         guard seconds > 0 else { return 0 }
         writeLock.lock()
         defer { writeLock.unlock() }
+        return appendSilenceLocked(seconds: seconds)
+    }
+
+    private func appendSilenceLocked(seconds: Double) -> Double {
         guard !finished else { return seconds }
         let file: AVAudioFile
         do {
@@ -135,9 +141,10 @@ final class AudioAssetWriter: @unchecked Sendable {
             return 0
         }
         let format = file.processingFormat
-        let total = AVAudioFrameCount(min(seconds, 4 * 3600) * format.sampleRate)
+        let total = AVAudioFrameCount((min(seconds, 4 * 3600) * format.sampleRate).rounded())
+        guard total > 0 else { return 0 }
         var remaining = total
-        let chunkFrames = AVAudioFrameCount(max(1, format.sampleRate))
+        let chunkFrames = min(total, AVAudioFrameCount(max(1, format.sampleRate)))
         do {
             guard let chunk = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunkFrames) else {
                 throw AudioAssetWriterError.conversionUnavailable
@@ -154,6 +161,7 @@ final class AudioAssetWriter: @unchecked Sendable {
                 chunk.frameLength = min(remaining, chunkFrames)
                 try file.write(from: chunk)
                 health.framesWritten += Int64(chunk.frameLength)
+                health.paddedFrames += Int64(chunk.frameLength)
                 remaining -= chunk.frameLength
             }
             health.consecutiveFailures = 0
@@ -165,20 +173,25 @@ final class AudioAssetWriter: @unchecked Sendable {
         return Double(total - remaining) / format.sampleRate
     }
 
-    func finish() async throws -> URL {
-        closeFile()
+    func finish(at duration: Double? = nil) async throws -> URL {
+        closeFile(at: duration)
         return outputURL
     }
 
-    private func closeFile() {
+    private func closeFile(at duration: Double?) {
         writeLock.lock()
         defer { writeLock.unlock() }
+        if let duration, duration.isFinite, health.framesWritten > 0, !finished {
+            let gap = duration - Double(health.framesWritten)/Self.outputSampleRate
+            if gap > 0.002 { _ = appendSilenceLocked(seconds: gap) }
+            audioAssetWriterLog.notice("note clock frames=\(self.health.framesWritten, privacy: .public) padded=\(self.health.paddedFrames, privacy: .public) overlap=\(self.health.overlapFrames, privacy: .public)")
+        }
         finished = true
         // Releasing the AVAudioFile flushes and closes the file.
         audioFile = nil
     }
 
-    private func writePCM(_ pcmBuffer: AVAudioPCMBuffer) throws {
+    private func writePCM(_ pcmBuffer: AVAudioPCMBuffer, position: Double? = nil) throws {
         writeLock.lock()
         defer { writeLock.unlock() }
         if finished { return }
@@ -187,8 +200,31 @@ final class AudioAssetWriter: @unchecked Sendable {
             let writableBuffer = Self.formatsMatch(pcmBuffer.format, file.processingFormat)
                 ? pcmBuffer
                 : try convertedBufferLocked(pcmBuffer, to: file.processingFormat)
-            try file.write(from: writableBuffer)
-            health.framesWritten += Int64(writableBuffer.frameLength)
+            // Compare against what actually reached the 48 kHz file. Never
+            // accumulate rounded buffer durations across rate changes.
+            let output: AVAudioPCMBuffer
+            if let position {
+                let target = Int64((position * Self.outputSampleRate).rounded())
+                let delta = target - health.framesWritten
+                let tolerance: Int64 = 96 // 2 ms, absorb timestamp jitter
+                if delta > tolerance {
+                    _ = appendSilenceLocked(seconds: Double(delta) / Self.outputSampleRate)
+                    guard target - health.framesWritten <= 1 else { return }
+                }
+                if delta < -tolerance {
+                    let overlap = min(-delta, Int64(writableBuffer.frameLength))
+                    health.overlapFrames += overlap
+                    guard overlap < writableBuffer.frameLength else { return }
+                    output = try Self.suffix(writableBuffer, dropping: AVAudioFrameCount(overlap))
+                } else {
+                    output = writableBuffer
+                }
+            } else {
+                output = writableBuffer
+            }
+            guard output.frameLength > 0 else { return }
+            try file.write(from: output)
+            health.framesWritten += Int64(output.frameLength)
             health.consecutiveFailures = 0
         } catch {
             health.failedAppends += 1
@@ -201,6 +237,24 @@ final class AudioAssetWriter: @unchecked Sendable {
             }
             throw error
         }
+    }
+
+    private static func suffix(_ input: AVAudioPCMBuffer, dropping: AVAudioFrameCount) throws -> AVAudioPCMBuffer {
+        let frames = input.frameLength - dropping
+        guard let copy = AVAudioPCMBuffer(pcmFormat: input.format, frameCapacity: frames) else {
+            throw AudioAssetWriterError.conversionUnavailable
+        }
+        copy.frameLength = frames
+        let stride = Int(input.format.streamDescription.pointee.mBytesPerFrame)
+        let source = UnsafeMutableAudioBufferListPointer(input.mutableAudioBufferList)
+        let target = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
+        for i in source.indices {
+            guard let src = source[i].mData, let dst = target[i].mData else {
+                throw AudioAssetWriterError.conversionUnavailable
+            }
+            memcpy(dst, src.advanced(by: stride * Int(dropping)), stride * Int(frames))
+        }
+        return copy
     }
 
     private func ensureFileLocked(inputFormat: AVAudioFormat) throws -> AVAudioFile {

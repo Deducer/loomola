@@ -171,9 +171,9 @@ final class LiveTranscriptionCoordinator: ObservableObject {
         }
     }
 
-    func append(buffer: AVAudioPCMBuffer, source: LiveTranscriptAudioSource) {
+    func append(buffer: AVAudioPCMBuffer, source: LiveTranscriptAudioSource, position: Double) {
         guard enabled, let stream = streams[source] else { return }
-        stream.append(buffer)
+        stream.append(buffer, position: position)
     }
 
     func pause() {
@@ -755,7 +755,12 @@ private final class LiveTranscriptionStream: @unchecked Sendable {
     private var closing = false
     private var failedMessage: String?
     private var sampleRate: Int?
-    private var pendingAudio: [Data] = []
+    private struct TimedPacket: Sendable {
+        let data: Data
+        let position: Double
+        let duration: Double
+    }
+    private var pendingAudio: [TimedPacket] = []
     private var keepAliveTimer: DispatchSourceTimer?
     private(set) var requestId: String?
     /// Reconnect-with-backoff state. A dropped socket (VPN toggle, wifi
@@ -768,11 +773,7 @@ private final class LiveTranscriptionStream: @unchecked Sendable {
     /// give up.
     private var reconnectAttempts = 0
     private var reconnectScheduled = false
-    /// Deepgram stream timestamps restart at 0 on every connection.
-    /// Track the last transcribed moment and shift post-reconnect events
-    /// by it so segments stay on the recording's timeline.
-    private var timelineOffset: Double = 0
-    private var lastEventEnd: Double = 0
+    private var captionClock = CaptionClock()
     private var speakerSlots = LiveSpeakerSlotRebase()
 
     init(
@@ -790,7 +791,7 @@ private final class LiveTranscriptionStream: @unchecked Sendable {
         )
     }
 
-    func append(_ buffer: AVAudioPCMBuffer) {
+    func append(_ buffer: AVAudioPCMBuffer, position: Double) {
         guard failedMessage == nil else { return }
         guard let packet = Linear16Packet(buffer: buffer), !packet.data.isEmpty else {
             return
@@ -807,7 +808,8 @@ private final class LiveTranscriptionStream: @unchecked Sendable {
                 )
                 self.reopenForSampleRateChange(packet.sampleRate)
             }
-            self.pendingAudio.append(packet.data)
+            self.pendingAudio.append(TimedPacket(data: packet.data, position: position,
+                                                duration: Double(packet.data.count / 2) / Double(packet.sampleRate)))
             if self.pendingAudio.count > 120 {
                 self.pendingAudio.removeFirst(self.pendingAudio.count - 120)
             }
@@ -965,13 +967,7 @@ private final class LiveTranscriptionStream: @unchecked Sendable {
         webSocket = task
         opening = false
         closing = false
-        // A fresh Deepgram connection restarts its clock at 0; anchor its
-        // events after everything the previous connection transcribed so
-        // segments stay on the recording's timeline. (Also fixes the
-        // pre-existing timestamp reset in the sample-rate reopen path.)
-        if lastEventEnd > 0 {
-            timelineOffset = lastEventEnd
-        }
+        captionClock = CaptionClock()
         speakerSlots.beginConnection()
         task.resume()
         startKeepAlive()
@@ -996,9 +992,11 @@ private final class LiveTranscriptionStream: @unchecked Sendable {
         let chunks = pendingAudio
         pendingAudio = []
         for chunk in chunks {
-            webSocket.send(.data(chunk)) { [weak self] error in
+            captionClock.packet(position: chunk.position, duration: chunk.duration)
+            webSocket.send(.data(chunk.data)) { [weak self] error in
                 guard let error else { return }
                 self?.queue.async {
+                    guard self?.webSocket === webSocket else { return }
                     self?.handleTransportFailure(error, requeue: chunk)
                 }
             }
@@ -1010,6 +1008,7 @@ private final class LiveTranscriptionStream: @unchecked Sendable {
         webSocket.send(.string(text)) { [weak self] error in
             guard let error else { return }
             self?.queue.async {
+                guard self?.webSocket === webSocket else { return }
                 self?.handleTransportFailure(error)
             }
         }
@@ -1033,7 +1032,7 @@ private final class LiveTranscriptionStream: @unchecked Sendable {
         }
     }
 
-    private func handleTransportFailure(_ error: Error, requeue chunk: Data? = nil) {
+    private func handleTransportFailure(_ error: Error, requeue chunk: TimedPacket? = nil) {
         guard !closing else { return }
         if let chunk {
             pendingAudio.insert(chunk, at: 0)
@@ -1088,7 +1087,6 @@ private final class LiveTranscriptionStream: @unchecked Sendable {
             // A successfully decoded Results event means the connection is
             // healthy again — reset the reconnect backoff.
             reconnectAttempts = 0
-            let offset = timelineOffset
             var words: [LiveTranscriptWord] = []
             for word in alternative.words ?? [] {
                 let text = word.punctuatedWord ?? word.word
@@ -1096,17 +1094,16 @@ private final class LiveTranscriptionStream: @unchecked Sendable {
                 words.append(
                     LiveTranscriptWord(
                         word: text,
-                        start: word.start + offset,
-                        end: word.end + offset,
+                        start: captionClock.position(word.start),
+                        end: captionClock.position(word.end, isEnd: true),
                         confidence: word.confidence,
                         source: source,
                         speaker: source == .systemAudio ? speakerSlots.map(word.speaker) : nil
                     )
                 )
             }
-            let start = words.first?.start ?? ((event.start ?? 0) + offset)
-            let end = words.last?.end ?? ((event.start ?? 0) + (event.duration ?? 0) + offset)
-            lastEventEnd = max(lastEventEnd, end)
+            let start = words.first?.start ?? captionClock.position(event.start ?? 0)
+            let end = words.last?.end ?? captionClock.position((event.start ?? 0) + (event.duration ?? 0), isEnd: true)
             onResult(
                 .final(
                     LiveTranscriptSegment(

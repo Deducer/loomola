@@ -425,6 +425,20 @@ actor BackendClient {
         )
     }
 
+    func agendas(mediaId: String? = nil) async throws -> [MeetingAgenda] {
+        let path = mediaId.map { "/api/agendas?mediaId=\($0)" } ?? "/api/agendas"
+        let result: AgendaList = try await get(path: path)
+        return result.agendas
+    }
+
+    func saveAgenda(_ request: AgendaRequest) async throws -> AgendaResult {
+        try await put(path: "/api/agendas", body: request)
+    }
+
+    func attachAgenda(_ request: AgendaRequest) async throws -> AgendaResult {
+        try await post(path: "/api/agendas", body: request)
+    }
+
     // MARK: Action item review
 
     func getActionReview(mediaId: String) async throws -> ActionReviewResponse {

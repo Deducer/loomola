@@ -211,6 +211,29 @@ For serious ScreenCaptureKit work, prefer `./scripts/run-dev.sh` over `swift run
 so `Info.plist`, entitlements, signing, and privacy prompts behave more like a
 real app bundle. A proper Xcode archive is still needed for distribution.
 
+### Checking audio-note timing
+
+Each audio-note segment uses a shared monotonic clock from device setup to Stop.
+Paused time is excluded. The file writers compare device timestamps with actual
+48 kHz frames written. They pad missing intervals and trim overlaps outside a
+2 ms tolerance. A gap preserves the time of later speech but cannot restore
+missing sound. Live transcription maps each socket's audio time back to the
+same clock, including after a reconnect. Timestamps do not remove acoustic echo.
+
+Run `swift test --filter RecordingClockTests` from `desktop/`. The tests use
+generated PCM and read back the encoded files without microphone permissions.
+
+For a hardware check, use a private test note with both tracks on a test backend.
+Play a short distinctive sound through the speakers at the beginning and end.
+Between those markers, pause and resume, change output devices, and reconnect
+live transcription. Repeat the sound on the original speakers after switching
+back. Compare the offset between the sound on the two tracks at both ends.
+A fixed acoustic delay is expected. Check that it does not grow, that playback
+and captions agree after reconnect, and that the paused interval is absent.
+The `audio-asset-writer` log reports frame totals, padding and overlap at Stop.
+A large padding count warrants investigating lost device buffers even if the
+two files now have matching durations.
+
 ### Saved desktop auth
 
 The default desktop session store is a current-user-only file at

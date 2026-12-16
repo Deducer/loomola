@@ -84,9 +84,9 @@ struct IdleHomeView: View {
         if captureMode == .audio {
             // Granola home: the calendar card leads, the capture button
             // lives in the title bar (`+ New note`).
-            ComingUpSection { event in
+            ComingUpSection(backend: viewModel.backendClient) { event in
                 viewModel.audioTitle = event.title
-                viewModel.startAudioNoteRecording()
+                viewModel.startAudioNoteRecording(event: event)
             }
         } else {
             heroCard

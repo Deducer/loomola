@@ -1,3 +1,4 @@
+import { registerAgenda } from "./tools/agenda";
 import { registerProgress } from "./tools/action-progress";
 import { registerReceipt } from "./tools/action-receipt";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -48,6 +49,7 @@ export function createLoomolaMcpServer(): McpServer {
   registerLiveTools(server);
   registerReceipt(server);
   registerProgress(server);
+  registerAgenda(server);
 
   return server;
 }

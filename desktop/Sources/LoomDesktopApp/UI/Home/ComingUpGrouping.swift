@@ -25,7 +25,8 @@ enum ComingUpGrouping {
         from events: [CalendarEventCandidate],
         now: Date = Date(),
         calendar: Calendar = .current,
-        limit: Int = eventLimit
+        limit: Int = eventLimit,
+        prepared: [MeetingAgenda] = []
     ) -> [ComingUpDay] {
         let today = calendar.startOfDay(for: now)
         // Meetings only (attendees or a join link), like Granola's
@@ -37,7 +38,10 @@ enum ComingUpGrouping {
             .filter(CalendarAttendeePicker.isMeetingLike)
             .sorted { $0.start < $1.start }
             .filter { seen.insert("\($0.title.trimmingCharacters(in: .whitespaces).lowercased())|\(Int($0.start.timeIntervalSince1970))").inserted }
-            .prefix(limit)
+            .enumerated()
+            .compactMap { index, event in
+                index < limit || prepared.contains(where: { $0.matches(event) }) ? event : nil
+            }
 
         var dayOrder: [Date] = []
         var bucket: [Date: [CalendarEventCandidate]] = [:]

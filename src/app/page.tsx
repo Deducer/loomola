@@ -1,3 +1,4 @@
+import { MeetingAgendas } from "@/components/notes/meeting-agenda";
 import Link from "next/link";
 import { FileText, Plus, Search, Video } from "lucide-react";
 import { redirect } from "next/navigation";
@@ -216,6 +217,7 @@ export default async function HomePage({
             )}
           </div>
 
+          {activeTab === "notes" && !query && folderId === undefined && <MeetingAgendas />}
           <div className="mt-6">
             <MobileFolderPicker
               folders={folders}

@@ -57,6 +57,7 @@ final class RecorderViewModel: ObservableObject {
     /// Used by the live-notes side panel to PUT the typed body to
     /// /api/notes/<id> via debounced autosave. Cleared when the
     /// recording stops.
+    @Published private(set) var activeAgenda: MeetingAgenda?
     @Published private(set) var activeAudioRecordingId: String?
     /// True while the audio note recording is paused. Drives the
     /// Pause↔Resume UI state in RecordingHomeView. Mirrors
@@ -365,12 +366,12 @@ final class RecorderViewModel: ObservableObject {
                         self?.recordAudioLevel(level)
                     }
                 }
-                recorder.onLiveAudioBuffer = { [weak self] source, buffer in
+                recorder.onLiveAudioBuffer = { [weak self] source, buffer, position in
                     let copy = buffer.loomolaCopyForAsyncUse()
                     Task { @MainActor in
                         self?.recordAudioBuffer(source: source)
                         if let copy {
-                            self?.liveTranscription.append(buffer: copy, source: source)
+                            self?.liveTranscription.append(buffer: copy, source: source, position: position)
                         }
                     }
                 }
@@ -1698,10 +1699,10 @@ final class RecorderViewModel: ObservableObject {
         videoMicResumedAt = nil
     }
 
-    func startAudioNoteRecording() {
+    func startAudioNoteRecording(event: CalendarEventCandidate? = nil) {
         Task { @MainActor in
             guard await hardPreflight(.audio) else { return }
-            startAudioNoteRecordingAfterReadiness()
+            startAudioNoteRecordingAfterReadiness(event: event)
         }
     }
 
@@ -1731,7 +1732,7 @@ final class RecorderViewModel: ObservableObject {
         let body: String
     }
 
-    private func startAudioNoteRecordingAfterReadiness(resume: AudioNoteResumeSeed? = nil) {
+    private func startAudioNoteRecordingAfterReadiness(resume: AudioNoteResumeSeed? = nil, event: CalendarEventCandidate? = nil) {
         recorderLog.notice("startAudioNoteRecording — entered (isStartingRecording=\(self.isStartingRecording, privacy: .public), activeRecordingKind=\(String(describing: self.activeRecordingKind), privacy: .public), resume=\(resume?.target.mediaId ?? "none", privacy: .public))")
         guard !isStartingRecording else {
             recorderLog.error("startAudioNoteRecording — blocked: isStartingRecording=true")
@@ -1822,11 +1823,12 @@ final class RecorderViewModel: ObservableObject {
                     resuming: resume?.target
                 )
                 recorderLog.notice("startAudioNoteRecording — succeeded (backendId=\(session.backendRecordingId ?? "nil", privacy: .public), slug=\(session.backendSlug ?? "nil", privacy: .public), tracks=\(session.tracks.count, privacy: .public))")
-                let recordingStartedAt = Date()
+                let recordingStartedAt = audioNoteRecorder.captureStartedAt
                 finalizingRecordingKind = nil
                 activeRecordingKind = .audio
                 activeAudioRecordingStartedAt = recordingStartedAt
                 activeAudioRecordingSlug = session.backendSlug
+                activeAgenda = nil
                 activeAudioRecordingId = session.backendRecordingId
                 if let resume {
                     lastSyncedAudioTitle = resume.title
@@ -1850,7 +1852,17 @@ final class RecorderViewModel: ObservableObject {
                 startMeetingScreenshotsIfEnabled()
                 startLiveCaptionFeedIfEnabled()
                 if resume == nil {
-                    attachCalendarAttendees(recordingId: session.backendRecordingId)
+                    attachCalendarAttendees(recordingId: session.backendRecordingId, selected: event)
+                    if let event, let id = session.backendRecordingId, let backendClient {
+                        Task {
+                            do {
+                                let result = try await backendClient.attachAgenda(AgendaRequest(event: event, mediaId: id))
+                                if activeAudioRecordingId == id { activeAgenda = result.agenda }
+                            } catch {
+                                if activeAudioRecordingId == id { statusMessage = "Recording started, but the agenda could not be linked." }
+                            }
+                        }
+                    }
                 }
             } catch {
                 liveTranscription.stop()
@@ -1980,6 +1992,7 @@ final class RecorderViewModel: ObservableObject {
     func stopAudioNoteRecordingAndUpload() {
         guard let audioNoteRecorder else { return }
         cancelAudioInactivityMonitor()
+        let captureDuration = audioNoteRecorder.freezeCapture()
         // Match the video Stop & upload pattern: clear
         // activeRecordingKind immediately so the router swaps to
         // FinalizingHomeView right away. Without this the audio
@@ -2087,7 +2100,7 @@ final class RecorderViewModel: ObservableObject {
                     if finalTranscriptSnapshot == nil {
                         finalTranscriptSnapshot = await liveTranscription.finishAndSnapshot()
                     }
-                    let duration = max(Date().timeIntervalSince(snapshot.startedAt), 1)
+                    let duration = max(captureDuration, 1)
                     do {
                         captured = try OrphanedRecordingStore.shared.capture(
                             from: snapshot,
@@ -2868,7 +2881,7 @@ final class RecorderViewModel: ObservableObject {
     /// sight, self excluded), and set them on the recording so
     /// suggest_speakers fires without manual filing. Never blocks or fails
     /// the recording — every failure is a log line, not a user error.
-    private func attachCalendarAttendees(recordingId: String?) {
+    private func attachCalendarAttendees(recordingId: String?, selected: CalendarEventCandidate? = nil) {
         guard calendarAttendeesEnabled,
               let recordingId,
               let backendClient
@@ -2882,7 +2895,8 @@ final class RecorderViewModel: ObservableObject {
             if status == .notDetermined {
                 guard await service.requestAccess() else { return }
             }
-            guard let matched = service.matchedMeeting() else { return }
+            guard let matched = selected.map({ (event: $0, attendees: CalendarAttendeePicker.dedupedAttendees(of: $0)) })
+                ?? service.matchedMeeting() else { return }
             recorderLog.notice("calendar event — attaching provenance and \(matched.attendees.count, privacy: .public) attendee(s) to \(recordingId, privacy: .public)")
             do {
                 let personIds = try await backendClient.resolveAttendeePersonIds(

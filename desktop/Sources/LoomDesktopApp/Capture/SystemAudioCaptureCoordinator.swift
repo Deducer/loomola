@@ -6,7 +6,8 @@ import ScreenCaptureKit
 @available(macOS 14.0, *)
 final class SystemAudioCaptureCoordinator: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     var onLevel: ((Double) -> Void)?
-    var onPCMBuffer: ((AVAudioPCMBuffer) -> Void)?
+    var recordingClock: RecordingClock?
+    var onPCMBuffer: ((AVAudioPCMBuffer, Double) -> Void)?
 
     private var stream: SCStream?
     private var writer: AudioAssetWriter?
@@ -45,6 +46,7 @@ final class SystemAudioCaptureCoordinator: NSObject, SCStreamOutput, SCStreamDel
 
         let writer = try AudioAssetWriter(outputURL: outputURL, channelCount: 2)
         try writer.start()
+        paused = false
         self.writer = writer
         self.stream = stream
         try await stream.startCapture()
@@ -57,7 +59,7 @@ final class SystemAudioCaptureCoordinator: NSObject, SCStreamOutput, SCStreamDel
         try await stream.stopCapture()
         self.stream = nil
         self.writer = nil
-        return try await writer.finish()
+        return try await writer.finish(at: recordingClock?.finalDuration)
     }
 
     func stream(
@@ -67,9 +69,15 @@ final class SystemAudioCaptureCoordinator: NSObject, SCStreamOutput, SCStreamDel
     ) {
         guard type == .audio else { return }
         if paused { return }
-        try? writer?.append(sampleBuffer)
-        if let pcmBuffer = makePCMBuffer(from: sampleBuffer) {
-            onPCMBuffer?(pcmBuffer)
+        guard stream === self.stream, let pcmBuffer = makePCMBuffer(from: sampleBuffer) else { return }
+        if let recordingClock {
+            let duration = Double(pcmBuffer.frameLength) / pcmBuffer.format.sampleRate
+            guard let position = recordingClock.position(hostStart: sampleBuffer.presentationTimeStamp.seconds,
+                                                         duration: duration) else { return }
+            try? writer?.append(pcmBuffer, at: position)
+            onPCMBuffer?(pcmBuffer, position)
+        } else {
+            try? writer?.append(pcmBuffer)
         }
         if let level = AudioLevelSampler.linearLevel(from: sampleBuffer) {
             onLevel?(level)

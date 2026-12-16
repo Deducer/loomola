@@ -184,6 +184,7 @@ struct NoteWorkspaceView: View {
     @State private var transcriptDrawerOpen = false
     @StateObject private var partner = PartnerFeedModel()
     @AppStorage(PartnerName.defaultsKey) private var partnerNameSetting = ""
+    @State private var savedAgenda: MeetingAgenda?
     @StateObject private var actionReview = ActionReviewModel()
     @State private var showPartnerPanel = false
     /// Whether the transcript's end is more than a screen's slack below
@@ -358,6 +359,9 @@ struct NoteWorkspaceView: View {
                         // the notes, not a drawer over them.
                         transcriptTab(proxy: scrollProxy)
                     } else {
+                        if let agenda = isRecording ? (viewModel.activeAgenda ?? savedAgenda) : savedAgenda {
+                            AgendaSnapshot(agenda: agenda, live: isRecording).id(isRecording)
+                        }
                         if enhanceStatus == .running || awaitingStopTranscript {
                             analyzingCard
                                 .transition(.opacity)
@@ -505,6 +509,12 @@ struct NoteWorkspaceView: View {
             .opacity(0)
         )
         .onAppear { handleAppear() }
+        .task(id: "\(partnerMediaId ?? "")-\(isRecording)") {
+            savedAgenda = nil
+            guard let id = partnerMediaId, let backend = viewModel.backendClient else { return }
+            let result = try? await backend.agendas(mediaId: id)
+            if !Task.isCancelled { savedAgenda = result?.first }
+        }
         .task(id: partnerMediaId) {
             partner.follow(
                 mediaId: partnerMediaId,

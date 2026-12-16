@@ -846,3 +846,25 @@ export const actionItems = pgTable(
     mediaIdx: index("action_items_media_idx").on(t.mediaObjectId, t.position),
   })
 );
+
+// Private prep is separate from recording data. A planned meeting has no audio,
+// share URL, or processing jobs. Starting a note freezes the agenda in place.
+export const meetingAgendas = pgTable("meeting_agendas", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerId: uuid("owner_id").notNull(),
+  eventKey: text("event_key"),
+  title: text("title").notNull(),
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+  project: text("project").notNull(),
+  preparedBy: text("prepared_by").notNull(),
+  body: text("body").notNull(),
+  ownerEdited: boolean("owner_edited").notNull().default(false),
+  revision: integer("revision").notNull().default(1),
+  mediaObjectId: uuid("media_object_id").references(() => mediaObjects.id, {onDelete:"cascade"}),
+  updatedAt: timestamp("updated_at", {withTimezone:true}).notNull().defaultNow(),
+}, t => ({
+  occurrence: uniqueIndex("agenda_occurrence").on(t.ownerId, t.title, t.startsAt),
+  provider: uniqueIndex("agenda_provider_event").on(t.ownerId, t.eventKey),
+  recording: uniqueIndex("agenda_recording").on(t.mediaObjectId),
+  upcoming: index("agenda_upcoming").on(t.ownerId, t.startsAt),
+})).enableRLS();

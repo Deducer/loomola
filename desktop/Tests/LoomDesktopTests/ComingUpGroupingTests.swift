@@ -23,6 +23,20 @@ final class ComingUpGroupingTests: XCTestCase {
         )
     }
 
+    func testPreparedOccurrenceStaysVisibleBeyondTheUsualLimit() {
+        let first = event("Sync", "2026-10-28T20:00:00Z")
+        let unrelated = event("Other", "2026-10-28T21:00:00Z")
+        let next = event("Sync", "2026-11-04T20:00:00Z")
+        let agenda = MeetingAgenda(id: "a", title: "Sync", startsAt: "2026-11-04T20:00:00.000Z",
+            project: "Demo", preparedBy: "Agent", body: "Prepare", revision: 1, ownerEdited: false)
+        XCTAssertFalse(agenda.matches(first))
+        XCTAssertTrue(agenda.matches(next))
+        let days = ComingUpGrouping.days(from: [first, unrelated, next], now: now,
+            calendar: calendar, limit: 1, prepared: [agenda])
+        XCTAssertEqual(days.flatMap(\.events), [first, next])
+        XCTAssertEqual(AgendaRequest(event: next, original: agenda).revision, 1)
+    }
+
     func testHidesSoloBlocksAndDedupesAcrossCalendars() {
         let days = ComingUpGrouping.days(
             from: [

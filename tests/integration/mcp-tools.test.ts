@@ -174,6 +174,7 @@ describe("Loomola MCP tools", () => {
       "loomola_partner_post",
       "loomola_ping",
       "loomola_post_comment",
+      "loomola_prepare_agenda",
       "loomola_recent_meetings",
       "loomola_recent_recordings",
       "loomola_recording_status",
