@@ -105,8 +105,10 @@ The manual path below (Quickstart B) gives you `npm run dev` for development.
 
 ### Prebuilt image (GHCR)
 
-`ghcr.io/deducer/loomola` is published on release tags and pushes to
-`main` unless all changes are in `desktop/`, `docs/`, or root Markdown files.
+`ghcr.io/deducer/loomola` is published only when a `v*` release tag is pushed
+or someone runs the "Publish Docker image" workflow manually. Routine pushes
+to `main` still run CI and leave the public image unchanged.
+
 Next.js inlines `NEXT_PUBLIC_*`
 (your Supabase URL and anon key) into the JavaScript bundle **at build
 time**, and the public image is built with placeholders — so sign-in in
