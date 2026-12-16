@@ -161,6 +161,8 @@ describe("Loomola MCP tools", () => {
 
     expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
       "loomola_action_items",
+      "loomola_action_links",
+      "loomola_action_progress",
       "loomola_action_receipt",
       "loomola_delete_comment",
       "loomola_get_media",

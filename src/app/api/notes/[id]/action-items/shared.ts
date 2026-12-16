@@ -1,3 +1,4 @@
+import { progressLabel } from "@/lib/action-items/progress";
 import { NextResponse } from "next/server";
 import type { ActionItemRow } from "@/db/queries/action-item-rows";
 import { getAudioNoteAccess } from "@/db/queries/notes";
@@ -28,6 +29,7 @@ export function itemDto(row: ActionItemRow) {
     project: row.project,
     dueOn: row.dueOn,
     edited: row.editedAt !== null,
+    progress: row.externalUrl ? progressLabel(row.externalStatus) : null,
     externalRef: row.externalRef,
     externalUrl: row.externalUrl,
   };

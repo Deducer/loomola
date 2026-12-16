@@ -1,3 +1,4 @@
+import { progressSummary } from "@/lib/action-items/progress";
 import { getMcpOwnerId } from "@/app/api/mcp/tools/owner";
 import { handoff, routing } from "@/lib/action-items/handoff";
 import { NextResponse } from "next/server";
@@ -19,6 +20,7 @@ export async function GET(request: Request, { params }: Ctx) {
     {
       finalizedAt: finalizedAt?.toISOString() ?? null,
       handoff: enabled && created ? handoff(cfg, created, folder, finalizedAt, shown) : null,
+      progress: progressSummary(shown),
       hasReview: items.length > 0,
       toReview: finalizedAt ? 0 : items.filter((item) => item.state === "suggested").length,
       items: shown.map(itemDto),

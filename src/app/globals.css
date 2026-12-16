@@ -336,6 +336,10 @@ html, body {
     transform-origin: left;
     animation: review-sweep 550ms ease-out both;
   }
+  @keyframes review-done {
+    from { scale: .7; opacity: 0; }
+    to { scale: 1; opacity: 1; }
+  }
   @keyframes review-sweep {
     from { transform: scaleX(0); }
     to { transform: scaleX(1); opacity: 0; }

@@ -23,6 +23,16 @@ final class ActionReviewSummaryTests: XCTestCase {
         XCTAssertEqual(ActionReviewColumns(items: [], width: 712).reference, 0)
     }
 
+    func testWorkProgressDoesNotChangeReviewState() throws {
+        let json = #"{"items":[{"id":"1","text":"Task","origin":"ai","state":"approved","externalRef":"AB-2","progress":"Completed"}],"toReview":0,"progress":{"message":"1 completed","stale":true,"checkedAt":"2026-12-15T17:00:00.000Z"}}"#
+        let review = try JSONDecoder().decode(ActionReviewResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(review.items.first?.progress, "Completed")
+        XCTAssertEqual(review.items.first?.state, "approved")
+        XCTAssertTrue(try XCTUnwrap(review.progress).checkedLabel.hasPrefix("Sync delayed"))
+        XCTAssertFalse(try XCTUnwrap(review.progress).checkedLabel.contains("T17:00"))
+        XCTAssertGreaterThan(ActionReviewColumns(items: review.items, width: 712).reference, 64)
+    }
+
     private func item(_ id: String, _ state: String, mine: Bool? = nil) -> ActionReviewItem {
         .init(id: id, text: "Do \(id)", timestampSec: nil, origin: "ai", state: state, isMine: mine, assigneeLabel: nil, externalRef: nil, externalUrl: nil)
     }

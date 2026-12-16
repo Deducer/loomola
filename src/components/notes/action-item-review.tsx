@@ -12,7 +12,8 @@ import { reviewSummary, safeExternalUrl, type ReviewItem } from "@/lib/action-it
 // existed have none; then `onInactive` lets the page fall back to the raw list.
 
 type Handoff = { message: string; state: "waiting" | "blocked" | "complete" | "review" };
-type Loaded = { hasReview?: boolean; handoff?: Handoff | null; finalized: boolean; items: ReviewItem[] };
+type Progress = { message: string; stale: boolean; checkedAt: string };
+type Loaded = { progress?: Progress | null; hasReview?: boolean; handoff?: Handoff | null; finalized: boolean; items: ReviewItem[] };
 
 function clock(seconds: number): string {
   const s = Math.floor(seconds);
@@ -32,9 +33,9 @@ export function useActionReview(mediaId: string) {
     try {
       const res = await fetch(`/api/notes/${mediaId}/action-items`, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
-      const body = (await res.json()) as { hasReview?: boolean; handoff?: Handoff | null; finalizedAt: string | null; items: ReviewItem[] };
+      const body = (await res.json()) as { progress?: Progress | null; hasReview?: boolean; handoff?: Handoff | null; finalizedAt: string | null; items: ReviewItem[] };
       if (request.current !== version) return;
-      setData({ hasReview: body.hasReview, handoff: body.handoff, finalized: body.finalizedAt !== null, items: body.items });
+      setData({ progress: body.progress, hasReview: body.hasReview, handoff: body.handoff, finalized: body.finalizedAt !== null, items: body.items });
     } catch {
       if (!background && request.current === version) setData(null);
     } finally {
@@ -47,12 +48,18 @@ export function useActionReview(mediaId: string) {
     return () => { request.current++; };
   }, [load]);
 
-  const watch = data?.finalized && ["waiting", "blocked"].includes(data.handoff?.state ?? "");
+  const pending = ["waiting", "blocked"].includes(data?.handoff?.state ?? "");
+  const watch = data?.finalized && (pending || data.items.some(item => item.externalUrl));
   useEffect(() => {
     if (!watch) return;
-    const timer = setInterval(() => { if (!document.hidden) void load(true); }, 60000);
-    return () => clearInterval(timer);
-  }, [watch, load]);
+    const refresh = () => { if (!document.hidden) void load(true); };
+    const timer = setInterval(refresh, pending ? 60000 : 300000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [watch, pending, load]);
 
   const active = !!data && (data.hasReview || data.finalized || data.items.length > 0);
   return { data, setData, loaded, active, reload: load };
@@ -184,6 +191,15 @@ export function ActionItemReview({
           <Icon className={cn("size-4 shrink-0", delivery.state === "waiting" && "motion-safe:animate-[spin_2s_linear_infinite]")} aria-hidden />{delivery.message}
         </p>
       )}
+      {data.progress && (
+        <p role="status" className="mt-1 flex flex-wrap gap-x-3 text-sm text-text-muted">
+          {data.progress.message}
+          <time dateTime={data.progress.checkedAt} className={cn("text-xs self-center", data.progress.stale ? "text-warning" : "text-text-subtle")}>
+            {data.progress.stale ? "Sync delayed · Last checked " : "Checked "}
+            {new Date(data.progress.checkedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}
+          </time>
+        </p>
+      )}
       {!locked && data.items.length > 0 && (
         <p className="mt-1 text-sm text-text-subtle">Check items to accept them for follow-up. Finalizing drops unchecked items.</p>
       )}
@@ -244,6 +260,16 @@ export function ActionItemReview({
                       {item.externalRef}
                     </a>
                   ) : item.externalRef}
+                  {item.progress && (
+                    <span className={cn("flex items-center gap-1", {
+                      "text-success": item.progress === "Completed",
+                      "text-text-muted": item.progress === "In progress",
+                      "text-warning": item.progress === "Waiting" || item.progress === "Unavailable",
+                    })}>
+                      {item.progress === "Completed" && <CircleCheck className="size-3 shrink-0 motion-safe:animate-[review-done_240ms_ease-out]" aria-hidden />}
+                      {item.progress}
+                    </span>
+                  )}
                 </span>
               )}
               {item.timestampSec !== null && (

@@ -836,6 +836,9 @@ export const actionItems = pgTable(
     // not know which task system that is.
     externalRef: text("external_ref"),
     externalUrl: text("external_url"),
+    // Independent of the owner's suggested/approved/rejected review.
+    externalStatus: text("external_status"),
+    externalCheckedAt: timestamp("external_checked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },

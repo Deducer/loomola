@@ -10,6 +10,7 @@ export type ReviewItem = {
   state: "suggested" | "approved" | "rejected";
   isMine: boolean | null;
   assigneeLabel: string | null;
+  progress?: string | null;
   externalRef: string | null;
   externalUrl: string | null;
 };

@@ -309,6 +309,13 @@
       "when": 1796930000000,
       "tag": "0043_partner_session_declined",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797383469236,
+      "tag": "0044_action_progress",
+      "breakpoints": true
     }
   ]
 }

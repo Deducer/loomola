@@ -154,3 +154,23 @@ rules. Leave unset to disable the preview and receipts. Example configuration
 Regenerate when routing or schedule changes. The preview never triggers work.
 The owner review panel checks for confirmations once a minute while waiting.
 Reopening a review does not update existing downstream work items.
+
+### Linked work item progress
+
+After posting receipts, the external sync worker calls `loomola_action_links`
+with an optional `after` UUID (the previous page's `next`). Each page returns
+`checkedAt`, up to 100 `{itemId, ref}` links, and a nullable `next`. This covers
+accepted linked items across all meeting dates, including completed work.
+
+Verify both the link and the source row in the tracker, then call
+`loomola_action_progress` with that page's `checkedAt` and `updates`, an array of
+`{itemId, ref, status}`. Valid states are `pending`, `in_progress`, `review`,
+`waiting`, `completed`, `canceled`, and `unavailable`. Skip transient lookup
+errors to retain the last observation. Use unavailable for confirmed missing
+or mismatched links. A later check may reopen completed work. The response
+counts saved observations. Replays and outdated references are ignored.
+
+Only the owner's note review shows progress. The checkmark still records
+acceptance, and neither tool changes review decisions or writes to the tracker.
+The interface flags checks older than two hours. Set `ACTION_PROGRESS_TEST_URL`
+to a disposable PostgreSQL instance to run the database integration test.

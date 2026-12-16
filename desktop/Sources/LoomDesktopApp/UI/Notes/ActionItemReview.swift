@@ -11,6 +11,7 @@ struct ActionReviewItem: Decodable, Equatable, Identifiable, Sendable {
     var state: String
     let isMine: Bool?
     let assigneeLabel: String?
+    var progress: String? = nil
     let externalRef: String?
     let externalUrl: String?
 }
@@ -28,7 +29,22 @@ struct ActionHandoff: Decodable, Equatable, Sendable {
     }
 }
 
+struct WorkProgress: Decodable, Equatable, Sendable {
+    let message: String
+    let checkedAt: String
+    let stale: Bool
+
+    var checkedLabel: String {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let date = parser.date(from: checkedAt) ?? ISO8601DateFormatter().date(from: checkedAt)
+        return (stale ? "Sync delayed · Last checked " : "Checked ") +
+            (date?.formatted(date: .numeric, time: .shortened) ?? checkedAt)
+    }
+}
+
 struct ActionReviewResponse: Decodable, Equatable, Sendable {
+    let progress: WorkProgress?
     let hasReview: Bool?
     let handoff: ActionHandoff?
     let finalizedAt: String?
@@ -82,6 +98,7 @@ struct ActionReviewSummary: Equatable {
 @MainActor
 final class ActionReviewModel: ObservableObject {
     @Published private(set) var items: [ActionReviewItem] = []
+    @Published private(set) var progress: WorkProgress?
     @Published private(set) var handoff: ActionHandoff?
     @Published private(set) var finalized = false
     @Published private(set) var busy = false
@@ -104,7 +121,7 @@ final class ActionReviewModel: ObservableObject {
     func load(mediaId: String?, backend: BackendClient?) async {
         request += 1
         let version = request
-        if mediaId != self.mediaId { items = []; removed = []; hasReview = false; handoff = nil; finalized = false; errorMessage = nil }
+        if mediaId != self.mediaId { items = []; removed = []; hasReview = false; progress = nil; handoff = nil; finalized = false; errorMessage = nil }
         self.mediaId = mediaId
         self.backend = backend
         guard let mediaId, let backend else { return }
@@ -115,6 +132,7 @@ final class ActionReviewModel: ObservableObject {
             let visible = Set(response.items.map(\.id))
             removed.removeAll { visible.contains($0.id) }
         }
+        progress = response.progress
         handoff = response.handoff
         items = response.items
         finalized = response.finalizedAt != nil
@@ -123,7 +141,7 @@ final class ActionReviewModel: ObservableObject {
     func watchDelivery() async {
         guard let id = mediaId else { return }
         while finalized && mediaId == id && !Task.isCancelled {
-            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            do { try await Task.sleep(for: .seconds(handoff?.state == "complete" ? 300 : 60)) } catch { return }
             guard !Task.isCancelled, mediaId == id, finalized else { return }
             if !busy { await load(mediaId: id, backend: backend) }
         }
@@ -225,7 +243,8 @@ struct ActionReviewColumns {
 
     init(items: [ActionReviewItem], width: CGFloat) {
         let characters = items.compactMap { $0.externalRef?.count }.max() ?? 0
-        reference = CGFloat(min(22, characters)) * 8
+        let statusWidth = items.contains { $0.progress != nil } ? 88.0 : 0.0
+        reference = max(statusWidth, CGFloat(min(22, characters)) * 8)
         let longest = items.compactMap { $0.timestampSec }.max()
         timestamp = longest.map { CGFloat(ActionReviewPanel.clock($0).count) * 8 } ?? 0
         compact = width < 512
@@ -298,10 +317,15 @@ struct ActionReviewPanel: View {
                     .foregroundStyle(delivery.state == "blocked" ? DSColor.State.warning : DSColor.Accent.primary)
                     .fixedSize(horizontal: false, vertical: true)
                     .task(id: summary.finalized ? delivery.state : "editing") {
-                        if delivery.state == "waiting" || delivery.state == "blocked" {
+                        if delivery.state == "waiting" || delivery.state == "blocked" || model.items.contains(where: { $0.externalUrl != nil }) {
                             await model.watchDelivery()
                         }
                     }
+            }
+            if let progress = model.progress {
+                Text(progress.message).font(DSFont.Body.sm()).foregroundStyle(DSColor.Text.secondary)
+                Text(progress.checkedLabel).font(DSFont.Body.sm())
+                    .foregroundStyle(progress.stale ? DSColor.State.warning : DSColor.Text.tertiary)
             }
             if !summary.finalized && !model.items.isEmpty {
                 Text("Check items to accept them for follow-up. Finalizing drops unchecked items.")
@@ -438,13 +462,26 @@ struct ActionReviewPanel: View {
     @ViewBuilder
     private func metadata(_ item: ActionReviewItem, columns: ActionReviewColumns) -> some View {
         if columns.reference > 0 {
-            HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
                 if let ref = item.externalRef, !ref.isEmpty {
                     if let raw = item.externalUrl, let url = URL(string: raw), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
                         Link(ref, destination: url).font(DSFont.Mono.body())
                             .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(x: 5)))
                     } else {
                         Text(verbatim: ref).font(DSFont.Mono.body()).foregroundStyle(DSColor.Text.tertiary)
+                    }
+                    if let status = item.progress {
+                        HStack(spacing: 3) {
+                            if status == "Completed" {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .transition(reduceMotion ? .identity : .scale.combined(with: .opacity))
+                            }
+                            Text(verbatim: status)
+                        }
+                        .font(DSFont.Body.sm())
+                        .foregroundStyle(status == "Completed" ? DSColor.State.success :
+                            (status == "Waiting" || status == "Unavailable" ? DSColor.State.warning : DSColor.Text.secondary))
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: status)
                     }
                 }
             }
