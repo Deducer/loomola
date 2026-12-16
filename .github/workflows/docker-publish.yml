@@ -12,6 +12,12 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+    # The web image is independent of the Mac app. CI still checks every push.
+    # GitHub applies path filters to branch pushes only, so releases always run.
+    paths-ignore:
+      - "desktop/**"
+      - "docs/**"
+      - "*.md"
   workflow_dispatch:
     inputs:
       next_public_supabase_url:

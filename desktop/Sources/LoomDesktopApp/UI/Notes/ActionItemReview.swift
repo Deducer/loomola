@@ -243,7 +243,7 @@ struct ActionReviewColumns {
 
     init(items: [ActionReviewItem], width: CGFloat) {
         let characters = items.compactMap { $0.externalRef?.count }.max() ?? 0
-        let statusWidth = items.contains { $0.progress != nil } ? 88.0 : 0.0
+        let statusWidth: CGFloat = items.contains { $0.progress != nil } ? 88 : 0
         reference = max(statusWidth, CGFloat(min(22, characters)) * 8)
         let longest = items.compactMap { $0.timestampSec }.max()
         timestamp = longest.map { CGFloat(ActionReviewPanel.clock($0).count) * 8 } ?? 0
