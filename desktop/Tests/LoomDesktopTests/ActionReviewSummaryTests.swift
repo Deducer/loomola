@@ -2,6 +2,16 @@ import XCTest
 @testable import LoomDesktopApp
 
 final class ActionReviewSummaryTests: XCTestCase {
+    func testDeliveryStatusIsOptionalAndUsesDistinctIcons() throws {
+        let legacy = #"{"items":[],"toReview":0}"#
+        let waiting = #"{"items":[],"toReview":0,"handoff":{"message":"Awaiting confirmation","state":"waiting"}}"#
+        let decoder = JSONDecoder()
+        XCTAssertNil(try decoder.decode(ActionReviewResponse.self, from: Data(legacy.utf8)).handoff)
+        XCTAssertEqual(try decoder.decode(ActionReviewResponse.self, from: Data(waiting.utf8)).handoff?.icon, "clock")
+        XCTAssertEqual(ActionHandoff(message: "", state: "complete").icon, "checkmark.circle.fill")
+        XCTAssertEqual(ActionHandoff(message: "", state: "blocked").icon, "exclamationmark.triangle")
+    }
+
     private func item(_ id: String, _ state: String, mine: Bool? = nil) -> ActionReviewItem {
         .init(id: id, text: "Do \(id)", timestampSec: nil, origin: "ai", state: state, isMine: mine, assigneeLabel: nil, externalRef: nil, externalUrl: nil)
     }

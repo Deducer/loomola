@@ -1,3 +1,4 @@
+import { registerReceipt } from "./tools/action-receipt";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerActionItemsTool } from "./tools/action-items";
 import { registerBrandTools } from "./tools/brands";
@@ -44,6 +45,7 @@ export function createLoomolaMcpServer(): McpServer {
   registerStatusTools(server);
   registerCommentTools(server);
   registerLiveTools(server);
+  registerReceipt(server);
 
   return server;
 }

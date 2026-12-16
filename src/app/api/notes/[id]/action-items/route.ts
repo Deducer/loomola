@@ -1,3 +1,5 @@
+import { getMcpOwnerId } from "@/app/api/mcp/tools/owner";
+import { handoff, routing } from "@/lib/action-items/handoff";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { addActionItemRow, listActionItemRows } from "@/db/queries/action-item-rows";
@@ -9,11 +11,14 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function GET(request: Request, { params }: Ctx) {
   const note = await ownedNote(request, params);
   if (!note) return notFound();
-  const { finalizedAt, items } = await listActionItemRows(note.id);
+  const { created, folder, finalizedAt, items } = await listActionItemRows(note.id);
+  const cfg = routing();
+  const enabled = cfg && note.ownerId === await getMcpOwnerId().catch(() => null);
   const shown = finalizedAt ? items.filter((item) => item.state === "approved") : items.filter((item) => item.state !== "rejected");
   return NextResponse.json(
     {
       finalizedAt: finalizedAt?.toISOString() ?? null,
+      handoff: enabled && created ? handoff(cfg, created, folder, finalizedAt, shown) : null,
       toReview: finalizedAt ? 0 : items.filter((item) => item.state === "suggested").length,
       items: shown.map(itemDto),
     },

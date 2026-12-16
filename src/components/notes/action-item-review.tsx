@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Check, ListChecks, Plus, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowRightCircle, CircleCheck, Clock, TriangleAlert, Check, ListChecks, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { reviewSummary, safeExternalUrl, type ReviewItem } from "@/lib/action-items/review-summary";
@@ -11,7 +11,8 @@ import { reviewSummary, safeExternalUrl, type ReviewItem } from "@/lib/action-it
 // Server: /api/notes/:id/action-items. Notes from before the reviewable rows
 // existed have none; then `onInactive` lets the page fall back to the raw list.
 
-type Loaded = { finalized: boolean; items: ReviewItem[] };
+type Handoff = { message: string; state: "waiting" | "blocked" | "complete" | "review" };
+type Loaded = { handoff?: Handoff | null; finalized: boolean; items: ReviewItem[] };
 
 function clock(seconds: number): string {
   const s = Math.floor(seconds);
@@ -25,14 +26,17 @@ export function useActionReview(mediaId: string) {
   const [data, setData] = useState<Loaded | null>(null);
   const [loaded, setLoaded] = useState(false);
 
-  const load = useCallback(async () => {
+  const request = useRef(0);
+  const load = useCallback(async (background = false) => {
+    const version = ++request.current;
     try {
       const res = await fetch(`/api/notes/${mediaId}/action-items`, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
-      const body = (await res.json()) as { finalizedAt: string | null; items: ReviewItem[] };
-      setData({ finalized: body.finalizedAt !== null, items: body.items });
+      const body = (await res.json()) as { handoff?: Handoff | null; finalizedAt: string | null; items: ReviewItem[] };
+      if (request.current !== version) return;
+      setData({ handoff: body.handoff, finalized: body.finalizedAt !== null, items: body.items });
     } catch {
-      setData(null);
+      if (!background && request.current === version) setData(null);
     } finally {
       setLoaded(true);
     }
@@ -40,7 +44,15 @@ export function useActionReview(mediaId: string) {
 
   useEffect(() => {
     void load();
+    return () => { request.current++; };
   }, [load]);
+
+  const watch = data?.finalized && ["waiting", "blocked"].includes(data.handoff?.state ?? "");
+  useEffect(() => {
+    if (!watch) return;
+    const timer = setInterval(() => { if (!document.hidden) void load(true); }, 60000);
+    return () => clearInterval(timer);
+  }, [watch, load]);
 
   const active = !!data && (data.finalized || data.items.length > 0);
   return { data, setData, loaded, active, reload: load };
@@ -65,6 +77,8 @@ export function ActionItemReview({
   if (!data) return null;
   const summary = reviewSummary(data.finalized, data.items);
   const locked = summary.finalized;
+  const delivery = data.handoff;
+  const Icon = delivery ? { complete: CircleCheck, waiting: Clock, blocked: TriangleAlert, review: ArrowRightCircle }[delivery.state] : null;
   const base = `/api/notes/${mediaId}/action-items`;
 
   async function run(work: () => Promise<Response>) {
@@ -133,8 +147,13 @@ export function ActionItemReview({
           </Button>
         ) : null}
       </div>
+      {delivery && Icon && (
+        <p role="status" className={cn("mt-2 flex items-center gap-2 text-sm", delivery.state === "blocked" ? "text-warning" : "text-accent")}>
+          <Icon className="size-4 shrink-0" aria-hidden />{delivery.message}
+        </p>
+      )}
       {!locked && (
-        <p className="mt-1 text-sm text-text-subtle">Nothing leaves this note until you finalize. Unticked items are dropped.</p>
+        <p className="mt-1 text-sm text-text-subtle">Only checked items are kept when you finalize.</p>
       )}
 
       <ul className="mt-3 space-y-1">

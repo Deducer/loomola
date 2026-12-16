@@ -134,3 +134,23 @@ node scripts/loomola.mjs call loomola_search '{"query":"pricing","limit":5}'
 
 `upload` needs `ffprobe` on the PATH for the duration. If a PUT fails it moves
 the half-made recording to the trash.
+
+### Optional work item receipts
+
+The sync worker calls `loomola_action_receipt` with `mediaId`, `itemId`, the exact
+`finalizedAt` returned by the review, and `ref` (a confirmed project key and
+sequence number such as `DEMO-42`, or JSON null for a note-only decision).
+Only a finalized, approved row belonging to the MCP owner can receive a receipt.
+Retries with the same reference are safe. A different reference or stale review
+is refused. Retry the receipt independently of creating work.
+
+Set server-only `ACTION_HANDOFF` to JSON generated from the downstream routing
+rules. Leave unset to disable the preview and receipts. Example configuration
+
+```json
+{"name":"Tracker","browse":"https://example.org/browse/","since":"2026-01-01T00:00:00Z","projects":["DEMO"],"folders":{"Example":"DEMO"},"excluded":[],"days":14,"minutes":30}
+```
+
+Regenerate when routing or schedule changes. The preview never triggers work.
+The owner review panel checks for confirmations once a minute while waiting.
+Reopening a review does not update existing downstream work items.

@@ -15,7 +15,21 @@ struct ActionReviewItem: Decodable, Equatable, Identifiable, Sendable {
     let externalUrl: String?
 }
 
+struct ActionHandoff: Decodable, Equatable, Sendable {
+    let message: String
+    let state: String
+    var icon: String {
+        switch state {
+        case "complete": return "checkmark.circle.fill"
+        case "blocked": return "exclamationmark.triangle"
+        case "waiting": return "clock"
+        default: return "arrow.right.circle"
+        }
+    }
+}
+
 struct ActionReviewResponse: Decodable, Equatable, Sendable {
+    let handoff: ActionHandoff?
     let finalizedAt: String?
     let toReview: Int
     let items: [ActionReviewItem]
@@ -67,6 +81,7 @@ struct ActionReviewSummary: Equatable {
 @MainActor
 final class ActionReviewModel: ObservableObject {
     @Published private(set) var items: [ActionReviewItem] = []
+    @Published private(set) var handoff: ActionHandoff?
     @Published private(set) var finalized = false
     @Published private(set) var busy = false
     @Published private(set) var errorMessage: String?
@@ -80,14 +95,28 @@ final class ActionReviewModel: ObservableObject {
     var isActive: Bool { finalized || !items.isEmpty }
     var summary: ActionReviewSummary { ActionReviewSummary(finalized: finalized, items: items) }
 
+    private var request = 0
+
     func load(mediaId: String?, backend: BackendClient?) async {
-        if mediaId != self.mediaId { items = []; finalized = false; errorMessage = nil }
+        request += 1
+        let version = request
+        if mediaId != self.mediaId { items = []; handoff = nil; finalized = false; errorMessage = nil }
         self.mediaId = mediaId
         self.backend = backend
         guard let mediaId, let backend else { return }
-        guard let response = try? await backend.getActionReview(mediaId: mediaId), self.mediaId == mediaId else { return }
+        guard let response = try? await backend.getActionReview(mediaId: mediaId), self.mediaId == mediaId, request == version else { return }
+        handoff = response.handoff
         items = response.items
         finalized = response.finalizedAt != nil
+    }
+
+    func watchDelivery() async {
+        guard let id = mediaId else { return }
+        while finalized && mediaId == id && !Task.isCancelled {
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            guard !Task.isCancelled, mediaId == id, finalized else { return }
+            if !busy { await load(mediaId: id, backend: backend) }
+        }
     }
 
     func toggle(_ item: ActionReviewItem) {
@@ -202,8 +231,19 @@ struct ActionReviewPanel: View {
                 }
             }
 
+            if let delivery = model.handoff {
+                Label(delivery.message, systemImage: delivery.icon)
+                    .font(DSFont.Body.sm())
+                    .foregroundStyle(delivery.state == "blocked" ? DSColor.State.warning : DSColor.Accent.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .task(id: summary.finalized ? delivery.state : "editing") {
+                        if delivery.state == "waiting" || delivery.state == "blocked" {
+                            await model.watchDelivery()
+                        }
+                    }
+            }
             if !summary.finalized {
-                Text("Nothing leaves this note until you finalize. Unticked items are dropped.")
+                Text("Only checked items are kept when you finalize.")
                     .font(DSFont.Body.sm())
                     .foregroundStyle(DSColor.Text.tertiary)
             }

@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { actionItems, mediaObjects } from "@/db/schema";
+import { actionItems, folders, mediaObjects } from "@/db/schema";
 import { mergeGenerated, type GeneratedItem } from "@/lib/action-items/merge";
 
 export type ActionItemRow = typeof actionItems.$inferSelect;
@@ -45,10 +45,11 @@ export async function syncGeneratedActionItems(mediaObjectId: string, generated:
   });
 }
 
-export async function listActionItemRows(mediaObjectId: string): Promise<{ finalizedAt: Date | null; items: ActionItemRow[] }> {
+export async function listActionItemRows(mediaObjectId: string) {
   const [media] = await db
-    .select({ finalizedAt: mediaObjects.actionsFinalizedAt })
+    .select({ finalizedAt: mediaObjects.actionsFinalizedAt, created: mediaObjects.createdAt, folder: folders.name })
     .from(mediaObjects)
+    .leftJoin(folders, eq(folders.id, mediaObjects.folderId))
     .where(eq(mediaObjects.id, mediaObjectId))
     .limit(1);
   const items = await db
@@ -56,7 +57,7 @@ export async function listActionItemRows(mediaObjectId: string): Promise<{ final
     .from(actionItems)
     .where(eq(actionItems.mediaObjectId, mediaObjectId))
     .orderBy(asc(actionItems.position), asc(actionItems.createdAt));
-  return { finalizedAt: media?.finalizedAt ?? null, items };
+  return { created: media?.created, folder: media?.folder, finalizedAt: media?.finalizedAt ?? null, items };
 }
 
 export async function addActionItemRow(mediaObjectId: string, ownerId: string, text: string): Promise<ActionItemRow | "finalized"> {
