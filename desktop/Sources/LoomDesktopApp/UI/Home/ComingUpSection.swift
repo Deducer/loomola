@@ -142,40 +142,35 @@ private struct ComingUpEventRow: View {
                     Text(event.title)
                         .font(DSFont.Body.lg().weight(.regular))
                         .foregroundStyle(DSColor.Text.primary)
-                        .lineLimit(1)
                     Text(ComingUpGrouping.timeRange(for: event))
                         .font(DSFont.Body.sm())
                         .foregroundStyle(DSColor.Text.tertiary)
                 }
+                .lineLimit(1)
                 Spacer(minLength: 0)
             }
             .contentShape(Rectangle())
             .overlay { ActionHitArea(action: onStart) }
             .help("Start a note for this meeting")
-            if let backend {
-                SecondaryButton(agenda == nil ? "Add agenda" : "Review agenda", icon: "list.bullet") {
-                    editingAgenda = true
-                }
-                .sheet(isPresented: $editingAgenda) {
-                    AgendaEditor(event: event, original: agenda, backend: backend) { saved, record in
-                        onSave(saved)
-                        if record { onStart() }
+            // Reserve the hover targets so the title and Agenda stay put.
+            HStack(spacing: DSSpacing.xs) {
+                if let url = event.joinURL {
+                    hoverAction("video", help: "Join meeting") {
+                        NSWorkspace.shared.open(url)
                     }
                 }
-            }
-            // Actions appear on hover, Granola-style: join the call (when
-            // the invite has a link) and start a note titled after it.
-            if hovering {
-                HStack(spacing: DSSpacing.xs) {
-                    if let url = event.joinURL {
-                        rowAction("Join", icon: "video", help: "Open the meeting link") {
-                            NSWorkspace.shared.open(url)
+                hoverAction("square.and.pencil", help: "Start note", action: onStart)
+                if let backend {
+                    agendaButton
+                        .sheet(isPresented: $editingAgenda) {
+                            AgendaEditor(event: event, original: agenda, backend: backend) { saved, record in
+                                onSave(saved)
+                                if record { onStart() }
+                            }
                         }
-                    }
-                    rowAction("Start note", icon: "square.and.pencil", help: "Start a note for this meeting", action: onStart)
                 }
-                .transition(.opacity)
             }
+            .fixedSize()
         }
         .padding(.horizontal, DSSpacing.sm)
         .padding(.vertical, 4)
@@ -188,27 +183,37 @@ private struct ComingUpEventRow: View {
         }
     }
 
-    private func rowAction(
-        _ title: String,
-        icon: String,
-        help: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 11, weight: .semibold))
-            Text(title)
+    private func hoverAction(_ icon: String, help: String, action: @escaping () -> Void) -> some View {
+        Color.clear.frame(width: 28, height: 28)
+            .overlay {
+                if hovering {
+                    IconButton(icon: icon, size: 28, action: action)
+                        .help(help)
+                        .accessibilityLabel(help)
+                        .accessibilityAddTraits(.isButton)
+                        .transition(.opacity)
+                }
+            }
+    }
+
+    private var agendaButton: some View {
+        let label = agenda == nil ? "Add agenda" : "Review agenda"
+        return HStack(spacing: DSSpacing.xs) {
+            Image(systemName: agenda == nil ? "list.bullet" : "checklist")
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 16)
+            Text("Agenda")
                 .font(DSFont.Body.sm().weight(.medium))
         }
-        .foregroundStyle(DSColor.Text.primary)
+        .foregroundStyle(agenda == nil ? DSColor.Text.primary : DSColor.Accent.primary)
         .padding(.horizontal, DSSpacing.sm)
-        .padding(.vertical, 4)
+        .frame(height: 28)
         .background(Capsule().fill(DSColor.Bg.surfaceRaised))
         .overlay { Capsule().strokeBorder(DSColor.Border.strong, lineWidth: 1) }
         .contentShape(Capsule())
-        .overlay { ActionHitArea(action: action).clipShape(Capsule()) }
-        .help(help)
-        .accessibilityLabel(title)
+        .overlay { ActionHitArea { editingAgenda = true }.clipShape(Capsule()) }
+        .help(label)
+        .accessibilityLabel(label)
         .accessibilityAddTraits(.isButton)
     }
 }
