@@ -1,5 +1,5 @@
 import type { WordTimestamp } from "@/db/queries/transcripts";
-import type { ActivityFrames } from "./activity";
+import { SILENCE_DB, type ActivityFrames } from "./activity";
 
 /**
  * Per-diarized-voice capture evidence for one transcript (speaker
@@ -74,6 +74,7 @@ export const FRAGMENT_MIN_SEC = 10;
 export const FRAGMENT_MIN_SHARE = 0.02;
 const ACTIVE_ABOVE_FLOOR_DB = 15;
 const ACTIVE_CAP_DB = -35;
+const SILENCE_RECOVERY_CAP_DB = -55;
 const MIC_ONLY_STRONG = 0.4;
 const MIC_ONLY_WEAK = 0.15;
 const OTHERS_MAX_FOR_WEAK = 0.03;
@@ -83,9 +84,8 @@ const SYSTEM_DOMINANT = 0.7;
 const MIC_VOICE_SYSTEM_MAX = 0.25;
 const IN_PERSON_SYSTEM_MAX = 0.1;
 
-function percentile(values: number[], q: number): number {
-  if (values.length === 0) return -120;
-  const sorted = [...values].sort((a, b) => a - b);
+function sortedPercentile(sorted: number[], q: number): number {
+  if (sorted.length === 0) return SILENCE_DB;
   return sorted[Math.floor(q * (sorted.length - 1))];
 }
 
@@ -149,8 +149,21 @@ export function computeSpeakerProfile(args: {
   // "Active" = 15 dB over the track's own noise floor, capped so a track
   // that is loud throughout (continuous bleed or noise lifts the 10th
   // percentile) still registers ordinary speech levels.
-  const micOnThreshold = Math.min(percentile(activity.mic, 0.1) + ACTIVE_ABOVE_FLOOR_DB, ACTIVE_CAP_DB);
-  const sysOnThreshold = Math.min(percentile(activity.system, 0.1) + ACTIVE_ABOVE_FLOOR_DB, ACTIVE_CAP_DB);
+  const micFloor = sortedPercentile([...activity.mic].sort((a, b) => a - b), 0.1);
+  const micOnThreshold = Math.min(micFloor + ACTIVE_ABOVE_FLOOR_DB, ACTIVE_CAP_DB);
+  const sortedSystem = [...activity.system].sort((a, b) => a - b);
+  const systemFloor = sortedPercentile(sortedSystem, 0.1);
+  let sysOnThreshold = Math.min(systemFloor + ACTIVE_ABOVE_FLOOR_DB, ACTIVE_CAP_DB);
+  if (systemFloor === SILENCE_DB) {
+    // A muted tail can make ordinary background noise count as speech for
+    // the entire call. Estimate from non-silent frames only when they contain
+    // distinct quiet and loud levels. Keep quiet callers above the threshold.
+    const audible = sortedSystem.filter((db) => db > SILENCE_DB);
+    const floor = sortedPercentile(audible, 0.1);
+    if (sortedPercentile(audible, 0.9) > floor + ACTIVE_ABOVE_FLOOR_DB) {
+      sysOnThreshold = Math.min(floor + ACTIVE_ABOVE_FLOOR_DB, SILENCE_RECOVERY_CAP_DB);
+    }
+  }
   const micOn = (f: number) => f < activity.mic.length && activity.mic[f] > micOnThreshold;
   const sysOn = (f: number) => f < activity.system.length && activity.system[f] > sysOnThreshold;
 

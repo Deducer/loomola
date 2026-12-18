@@ -41,6 +41,33 @@ describe("computeSpeakerProfile", () => {
   // Ian (speaker 2) on the mic; two remote voices on system audio.
   const call = turns([[0, 40], [2, 20], [1, 30], [2, 15], [0, 25]]);
 
+  it("keeps the mic speaker when a long digital silence follows a noisy call", () => {
+    const activity = framesForTurns(call, [2], { bleed: true });
+    activity.system = activity.system.map((db, i) => (db === -70 ? -61 : i < 400 ? -50 : db));
+    activity.system.push(...Array(400).fill(-120));
+    activity.mic.push(...Array(400).fill(-70));
+    const profile = computeSpeakerProfile({ words: wordsFor(call), provider: "deepgram", activity });
+    expect(meSpeakerIdxs(profile)).toEqual([2]);
+    expect(remoteSpeakerIdxs(profile)).toEqual([0, 1]);
+    expect(profile.entries.find((e) => e.speakerIdx === 0)?.systemShare).toBeGreaterThan(0.9);
+  });
+
+  it("keeps quiet remote speech with mic bleed when the rest of the track is silent", () => {
+    const activity = framesForTurns(call, [2], { bleed: true });
+    activity.system = activity.system.map((db) => (db === -70 ? -120 : -60));
+    const profile = computeSpeakerProfile({ words: wordsFor(call), provider: "deepgram", activity });
+    expect(meSpeakerIdxs(profile)).toEqual([2]);
+    expect(profile.entries.filter((e) => e.source === "system").map((e) => e.speakerIdx)).toEqual([0, 1]);
+  });
+
+  it("does not assign Me on a digitally silent system track", () => {
+    const activity = framesForTurns(call, [2], { bleed: true });
+    activity.system.fill(-120);
+    const profile = computeSpeakerProfile({ words: wordsFor(call), provider: "deepgram", activity });
+    expect(profile.status).toBe("in_person");
+    expect(meSpeakerIdxs(profile)).toEqual([]);
+  });
+
   it("finds the recorder from the mic track regardless of diarization order or talk time", () => {
     const profile = computeSpeakerProfile({
       words: wordsFor(call),
