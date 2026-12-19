@@ -51,12 +51,13 @@ export function probeFps(url: string): Promise<number | null> {
 export type VideoInfo = { width: number; height: number; fps: number | null; hasAudio: boolean };
 
 /** Frame size, rate and whether there's sound, for describing the file to
- *  an editor (FCPXML). Header-only read over the signed URL. */
+ *  an editor (FCPXML). Header-only read over the signed URL. The size is as
+ *  displayed: a phone clip is stored sideways with a rotation tag. */
 export function probeVideoInfo(url: string): Promise<VideoInfo> {
   return new Promise((resolve, reject) => {
     const proc = spawn(
       ffprobePath,
-      ["-v", "error", "-show_entries", "stream=codec_type,width,height,avg_frame_rate,r_frame_rate", "-of", "json", url],
+      ["-v", "error", "-show_entries", "stream=codec_type,width,height,avg_frame_rate,r_frame_rate:stream_side_data=rotation", "-of", "json", url],
       { stdio: ["ignore", "pipe", "pipe"] }
     );
     const chunks: Buffer[] = [];
@@ -69,13 +70,15 @@ export function probeVideoInfo(url: string): Promise<VideoInfo> {
       try {
         const streams =
           (JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
-            streams?: Array<{ codec_type?: string; width?: number; height?: number; avg_frame_rate?: string; r_frame_rate?: string }>;
+            streams?: Array<{ codec_type?: string; width?: number; height?: number; avg_frame_rate?: string; r_frame_rate?: string; side_data_list?: Array<{ rotation?: number }> }>;
           }).streams ?? [];
         const v = streams.find((s) => s.codec_type === "video");
         if (!v?.width || !v.height) return reject(new Error("no video stream"));
+        const rotation = v.side_data_list?.find((d) => d.rotation != null)?.rotation ?? 0;
+        const sideways = Math.abs(rotation) % 180 === 90;
         resolve({
-          width: v.width,
-          height: v.height,
+          width: sideways ? v.height : v.width,
+          height: sideways ? v.width : v.height,
           fps: parseFrameRate(v.r_frame_rate) ?? parseFrameRate(v.avg_frame_rate),
           hasAudio: streams.some((s) => s.codec_type === "audio"),
         });

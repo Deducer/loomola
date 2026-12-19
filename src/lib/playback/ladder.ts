@@ -44,8 +44,9 @@ export function chooseLadder(width: number, height: number): LadderRung[] {
 /** Lowest H.264 level that fits. x264 would go by the container's nominal rate,
  *  which is 1000 for some variable-rate screen recordings (a level few devices
  *  decode). */
-function levelFor(rung: LadderRung, fps: number): string {
-  const frame = Math.ceil(rung.width / 16) * Math.ceil(rung.height / 16);
+function levelFor(rung: { width: number; height: number }, fps: number): string {
+  const [mbW, mbH] = [Math.ceil(rung.width / 16), Math.ceil(rung.height / 16)];
+  const frame = mbW * mbH;
   const levels: Array<[string, number, number]> = [
     ["3.1", 3600, 108_000],
     ["3.2", 5120, 216_000],
@@ -53,7 +54,14 @@ function levelFor(rung: LadderRung, fps: number): string {
     ["4.2", 8704, 522_240],
     ["5.1", 36_864, 983_040],
   ];
-  return levels.find(([, size, rate]) => frame <= size && frame * fps <= rate)?.[0] ?? "5.2";
+  // The last test is x264's own: neither side may be longer than a level
+  // allows, however small the frame (a 3000x300 strip).
+  return (
+    levels.find(
+      ([, size, rate]) =>
+        frame <= size && frame * fps <= rate && Math.max(mbW, mbH) ** 2 <= 8 * size
+    )?.[0] ?? "5.2"
+  );
 }
 
 /**
@@ -117,6 +125,70 @@ export function hlsArgs(o: {
     "-hls_segment_type", "fmp4", "-hls_flags", "single_file+independent_segments",
     "-hls_segment_filename", `${base}.mp4`,
     `${base}.m3u8`,
+  ];
+}
+
+/**
+ * ffmpeg arguments for playback.mp4, the one file every viewer can be handed.
+ * A recorder's composite is the raw capture (a Retina screen at 8 to 50 Mbps),
+ * so this is at most 1080 on the short side with the top rung's bitrate
+ * ceiling for its size: CRF still decides, the ceiling only stops motion-heavy
+ * stretches outrunning an ordinary connection.
+ *
+ * The size is worked out inside the filter, not from the probe: ffmpeg rotates
+ * a phone clip before filtering and the probe reports it unrotated. The probe
+ * only picks the ceiling and the level, from the size the filter will produce
+ * (both come out the same either way up); without one the cap still applies
+ * and x264 chooses the level. Pixels that are square to within 1% are stamped
+ * square: rounding to even sizes otherwise leaves a ratio like 186624:186539.
+ *
+ * Frame times, B-frames and audio are as before, so a review comment's frame
+ * is unchanged. Keyframes are forced every SEGMENT_SECONDS by the clock (a screen
+ * recording can go many seconds without a new frame, and a seek has to start
+ * from the keyframe before it), with the same guard as hlsArgs against a run
+ * of them after a long pause.
+ */
+export function playbackArgs(o: {
+  input: string;
+  output: string;
+  source: { width: number; height: number; fps: number } | null;
+}): string[] {
+  const top = RUNGS[RUNGS.length - 1];
+  let maxrateK = top.maxrateK;
+  let level: string | null = null;
+  if (o.source) {
+    const { width, height, fps } = o.source;
+    const short = Math.min(width, height);
+    const outShort = evenFloor(Math.min(top.short, short));
+    // Rounded the way scale's -2 rounds (to the nearest even number): two
+    // pixels can cross a macroblock boundary that decides the level.
+    const long = Math.max(2, 2 * Math.round((Math.max(width, height) * outShort) / (2 * short)));
+    // A size between rungs (1680x1050, 1920x1040) keeps its size, so it gets
+    // the ceiling of the rung above it, not the one below.
+    maxrateK = (RUNGS.find((r) => r.short >= outShort) ?? top).maxrateK;
+    level = levelFor({ width: long, height: outShort }, fps);
+  }
+  const side = (s: "iw" | "ih") => `trunc(min(${top.short},${s})/2)*2`;
+  const filters = [
+    `scale=w='if(gt(iw,ih),-2,${side("iw")})':h='if(gt(iw,ih),${side("ih")},-2)'`,
+    "setsar='if(lt(abs(sar-1),0.01),1,sar)'",
+  ].join(",");
+  return [
+    "-hide_banner", "-loglevel", "error",
+    "-i", o.input,
+    "-map", "0:v:0", "-map", "0:a:0?",
+    "-vf", filters,
+    "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high",
+    ...(level ? ["-level:v", level] : []),
+    "-pix_fmt", "yuv420p",
+    "-crf", "23", "-maxrate", `${maxrateK}k`, "-bufsize", `${maxrateK * 2}k`,
+    // Twice the forced interval: equal to it, x264 adds its own keyframe on
+    // the frame before each forced one in noisy footage.
+    ...(o.source ? ["-g", String(Math.ceil(o.source.fps * SEGMENT_SECONDS * 2))] : []),
+    "-force_key_frames", `expr:gte(t,n_forced*${SEGMENT_SECONDS})*(isnan(prev_forced_t)+gte(t,prev_forced_t+${SEGMENT_SECONDS / 2}))`,
+    "-movflags", "+faststart",
+    "-c:a", "aac", "-b:a", "128k",
+    "-y", o.output,
   ];
 }
 

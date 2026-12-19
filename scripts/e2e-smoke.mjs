@@ -54,6 +54,8 @@ async function main() {
 
   await step("insert media_object", async () => {
     slug = newSlug();
+    // playback_mp4_key: a video is not ready without playback.mp4 and nothing
+    // here queues the transcode, so the fixture stands in for it.
     const [row] = await sql`
       INSERT INTO media_objects (
         owner_id,
@@ -62,6 +64,7 @@ async function main() {
         status,
         duration_seconds,
         r2_composite_key,
+        playback_mp4_key,
         composite_thumbnail_key,
         upload_metadata
       )
@@ -71,6 +74,7 @@ async function main() {
         ${slug},
         'transcribing',
         ${DURATION},
+        ${COMPOSITE_KEY},
         ${COMPOSITE_KEY},
         ${THUMBNAIL_KEY},
         '{}'::jsonb

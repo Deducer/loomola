@@ -77,7 +77,12 @@ import {
   runAppendClipJob,
   type AppendClipJobData,
 } from "./jobs/append-clip";
-import { WATCHDOG_JOB, WATCHDOG_CRON, runWatchdogJob } from "./jobs/watchdog";
+import {
+  WATCHDOG_JOB,
+  WATCHDOG_CRON,
+  listVideosMissingPlayback,
+  runWatchdogJob,
+} from "./jobs/watchdog";
 import { PURGE_JOB, PURGE_CRON, runPurgeJob } from "./jobs/purge-deleted";
 import { enableGranola, enableHls } from "@/lib/feature-flags";
 
@@ -317,7 +322,8 @@ async function init(): Promise<PgBoss> {
     }
   });
   await boss.work(WATCHDOG_JOB, WORKER_OPTIONS, async () => {
-    await runWatchdogJob();
+    await runWatchdogJob(new Date(), { transcode: TRANSCODE_PLAYBACK_JOB });
+    await recoverMissingPlayback(boss);
     if (granolaEnabled) await recoverSpeakerReconciles(boss);
   });
   await boss.work(PURGE_JOB, WORKER_OPTIONS, async () => {
@@ -409,6 +415,35 @@ export async function enqueuePlaybackTranscode(
 ): Promise<void> {
   const boss = await getBoss();
   await boss.send(TRANSCODE_PLAYBACK_JOB, data, PLAYBACK_JOB_OPTIONS);
+}
+
+/** Watchdog tick: queue another transcode for videos whose playback.mp4
+ *  never arrived (see listVideosMissingPlayback, which also skips any video
+ *  a transcode is already queued or running for). The singleton slot keeps a
+ *  video that cannot be transcoded to one round of attempts per half hour, so
+ *  it can't hold the one-at-a-time worker against healthy uploads. */
+async function recoverMissingPlayback(boss: PgBoss): Promise<void> {
+  try {
+    const videos = await listVideosMissingPlayback({
+      transcode: TRANSCODE_PLAYBACK_JOB,
+      append: APPEND_CLIP_JOB,
+    });
+    let queued = 0;
+    for (const video of videos) {
+      // null when this half hour's slot for the video is already used.
+      const id = await boss.send(TRANSCODE_PLAYBACK_JOB, video, {
+        ...PLAYBACK_JOB_OPTIONS,
+        singletonKey: `playback-recover:${video.mediaObjectId}`,
+        singletonSeconds: 30 * 60,
+      });
+      if (id) queued++;
+    }
+    if (queued > 0) {
+      console.warn(`[watchdog] re-queued the playback transcode for ${queued} video(s)`);
+    }
+  } catch (err) {
+    console.error("[watchdog] playback recovery failed:", err);
+  }
 }
 
 /** Queues the adaptive renditions; a no-op while the flag is off. */

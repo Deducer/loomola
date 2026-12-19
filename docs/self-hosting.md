@@ -233,8 +233,8 @@ line first — most setup failures trace to a single misconfigured variable.
 | Symptom | Doctor / health signal | Likely cause | Fix |
 |---|---|---|---|
 | **Recording stays in "transcribing"** | `boss.started: false` or queue pending old | (a) Deepgram cannot reach the callback URL (b) pg-boss workers dead | (a) Use `TRANSCRIBE_PROVIDER=openai-whisper` or set `NEXT_PUBLIC_APP_URL` to a public HTTPS URL (b) Restart container; check instrumentation hook log line |
-| **Recording shows "Failed" with a reason** | `failure_reason` on the card | Transcription error, LLM auth failure, upload error | Click **Retry** on the card — owner retry re-runs from the correct stage (re-transcribes if no transcript; re-runs AI if transcript exists) |
-| **Recording stuck > 2 hours** | Watchdog marks it failed | The watchdog runs every 10 minutes. After 2h in `transcribing` or 1h in `processing`, the recording is automatically marked failed with a reason | Click Retry; check `failure_reason` to understand what failed |
+| **Recording shows "Failed" with a reason** | `failure_reason` on the card | Transcription error, LLM auth failure, upload error | Click **Retry** on the card — owner retry re-runs from the correct stage (re-transcribes if no transcript; otherwise queues only what is missing: AI outputs, thumbnail, playable copy) |
+| **Recording stuck > 2 hours** | Watchdog marks it failed | The watchdog runs every 10 minutes. After 2h in `transcribing` or 1h in `processing` (3h for a video still waiting on its playable copy, which is re-queued meanwhile), the recording is automatically marked failed with a reason | Click Retry; check `failure_reason` to understand what failed |
 | **Workers not polling** | `boss.started: false` in `/api/health` | Instrumentation hook failed; rare race on cold start | Check container logs for `[instrumentation]` lines; restart container |
 | **Upload fails on part upload** | Browser console shows network error | Transient network issue | The upload coordinator retries 3× with backoff and requests fresh presigned URLs. If all retries fail, a browser warning appears before navigating away |
 | **Upload fails with ETag error** | R2/MinIO CORS | `ETag` header not exposed in bucket CORS | Add `ExposeHeaders: ["ETag"]` to CORS policy on the bucket |
@@ -252,11 +252,11 @@ the human-readable reason. This surfaces in three places:
 
 - **Dashboard card** — a red "Failed" badge with the reason; **Retry** button for the owner.
 - **Edit page** — the same badge in the recording status section.
-- **Share page** — visitors see "This recording failed to process" without the technical reason.
+- **Share page** — visitors see "This video isn't available right now" without the technical reason.
 
 The **Retry** button (owner only) re-enqueues from the correct pipeline stage:
 - If no transcript exists, it re-runs transcription first (Deepgram webhook or Whisper sync).
-- If a transcript exists, it skips transcription and re-runs the AI jobs (title, summary, chapters, action items, thumbnails).
+- If a transcript exists, it skips transcription and queues only what is missing: the AI jobs (title, summary, chapters, action items), the thumbnail, and for a video the playable copy (`playback.mp4`), without which it is not marked ready.
 
 ### Scaling notes
 

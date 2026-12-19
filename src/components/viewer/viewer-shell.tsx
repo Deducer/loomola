@@ -45,6 +45,8 @@ import {
 export type ViewerShellProps = {
   slug: string;
   signedVideoUrl: string;
+  /** Still frame shown before play; null until the thumbnail exists. */
+  posterUrl?: string | null;
   accentColor: string;
   summary: string | null | undefined;
   chapters: Array<{ start_sec: number; title: string }>;
@@ -84,6 +86,7 @@ export type ViewerShellProps = {
 export function ViewerShell({
   slug,
   signedVideoUrl,
+  posterUrl = null,
   accentColor,
   summary,
   chapters,
@@ -339,6 +342,8 @@ export function ViewerShell({
         ref={playerRef}
         slug={slug}
         initialSignedUrl={signedVideoUrl}
+        // Not in compare: the other side has none, and the two must match.
+        posterUrl={compareWith ? null : posterUrl}
         chapters={chapters}
         accentColor={accentColor}
         onTimeUpdate={setCurrentTime}

@@ -35,6 +35,64 @@ export function isWatchable(rec: PlaybackSource): boolean {
 }
 
 /**
+ * Whether a recording has everything it needs to be marked ready. For a video
+ * that includes playback.mp4: `ready` is the status that lets a visitor be
+ * served the composite, and a recorder's composite is the raw capture. The
+ * transcode usually finishes after the AI outputs do, so without this a link
+ * opened in that gap streamed the raw file.
+ */
+export function isReadyComplete(o: {
+  type: string;
+  hasAiOutputs: boolean;
+  hasThumbnail: boolean;
+  hasPlayback: boolean;
+}): boolean {
+  return o.hasAiOutputs && o.hasThumbnail && (o.type !== "video" || o.hasPlayback);
+}
+
+/**
+ * What a share page says while there is nothing to play. A visitor may be a
+ * client opening the link seconds after it was sent: they get one calm line,
+ * not the pipeline's status words. The owner gets the real state; past upload
+ * that is always the playable copy, since nothing else holds a video back.
+ */
+export function waitingNoticeFor(
+  status: string,
+  isOwner: boolean
+): { label: string; title: string; detail: string; failed: boolean } {
+  const failed = status === "failed";
+  if (!isOwner) {
+    return failed
+      ? {
+          label: "Unavailable",
+          title: "This video isn't available right now",
+          detail: "Please try again later, or let the person who sent it know.",
+          failed,
+        }
+      : {
+          label: "Almost ready",
+          title: "This video is almost ready",
+          detail: "It will appear here on its own shortly.",
+          failed,
+        };
+  }
+  if (failed) {
+    return {
+      label: status,
+      title: "Processing failed",
+      detail: "Retry it from the edit page.",
+      failed,
+    };
+  }
+  return {
+    label: status,
+    title: status === "uploading" ? "Uploading" : "Preparing the playable copy",
+    detail: "This page updates automatically when it's done.",
+    failed,
+  };
+}
+
+/**
  * What the empty transcript area says on a page that is already watchable.
  * Null once there is a transcript, or when the recording is ready (then an
  * empty transcript is a finished result, not a pending one).

@@ -38,6 +38,8 @@ export type VideoPlayerHandle = {
 type Props = {
   slug: string;
   initialSignedUrl: string;
+  /** Still frame shown before play, instead of a black box. */
+  posterUrl?: string | null;
   chapters: Chapter[];
   accentColor: string;
   onTimeUpdate: (sec: number) => void;
@@ -78,6 +80,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   {
     slug,
     initialSignedUrl,
+    posterUrl = null,
     chapters,
     accentColor,
     onTimeUpdate,
@@ -108,6 +111,29 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   // video from 0:00. An expired URL is replaced by refreshUrl() instead,
   // which keeps the playhead.
   const [src] = useState(initialSignedUrl);
+  // Each page refresh signs a new URL for the same image: keep the first one,
+  // so the still doesn't reload, but accept one that arrives after the player.
+  const [poster, setPoster] = useState(posterUrl);
+  if (!poster && posterUrl) setPoster(posterUrl);
+  // The still is for before the first play only: once frames have been shown
+  // it is dropped, or a reloaded source (expired URL, quality switch) would
+  // bring it back over the video. Dropped on evidence of a real frame (a
+  // finished seek, or the clock moving), not on 'playing': Chrome announces
+  // that before it has decoded anything, and holds the still itself till then.
+  const [posterDone, setPosterDone] = useState(false);
+  const playFromRef = useRef(0);
+  // It is the frame at 1 s, and a mark made before pressing play is stored
+  // against the frame the player is on. A seek in place swaps the still for
+  // that frame; with nothing loaded yet there is no frame, so just drop it.
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!drawing || posterDone || !v) return;
+    if (v.readyState < 1) setPosterDone(true);
+    else {
+      const here = v.currentTime;
+      v.currentTime = here;
+    }
+  }, [drawing, posterDone]);
   // Same for the adaptive source: it must not appear, change or vanish under
   // a playing video.
   const [hls] = useState(hlsProp);
@@ -616,14 +642,22 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
         // the MP4 isn't fetched as well. data-fallback-src: see HlsBootFallback.
         src={hls ? undefined : src}
         data-fallback-src={hls ? src : undefined}
+        poster={posterDone ? undefined : (poster ?? undefined)}
+        onPlay={(e) => {
+          playFromRef.current = e.currentTarget.currentTime;
+        }}
+        onSeeked={() => setPosterDone(true)}
         controls
         playsInline
         preload="metadata"
         onError={handleError}
         onSeeking={(e) => refreshBudget.seeked(e.currentTarget.currentTime)}
-        onTimeUpdate={({ currentTarget: v }) =>
-          refreshBudget.played(v.currentTime, !v.paused && !v.seeking)
-        }
+        onTimeUpdate={({ currentTarget: v }) => {
+          refreshBudget.played(v.currentTime, !v.paused && !v.seeking);
+          if (!posterDone && !v.paused && v.currentTime > playFromRef.current) {
+            setPosterDone(true);
+          }
+        }}
         className="aspect-video w-full bg-black object-contain"
       />
       {hls && (

@@ -1,7 +1,8 @@
 import { syncGeneratedActionItems } from "@/db/queries/action-item-rows";
 import { db } from "@/db";
 import { aiOutputs, mediaObjects } from "@/db/schema";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { isReadyComplete } from "@/lib/playback/watchable";
 import type {
   TitleSummary,
   EnhancedNotes,
@@ -131,11 +132,23 @@ export async function updateActionItems(
 
 /**
  * If every processing output is present for this recording, flip status
- * to 'ready'. Idempotent. Called at the end of each of the 4 processing
- * jobs — whichever finishes last is the one that flips status.
+ * to 'ready'. Idempotent. Called at the end of each processing job (the AI
+ * jobs, the thumbnail and the playback transcode) — whichever finishes last
+ * is the one that flips status. What counts as complete: isReadyComplete.
+ *
+ * `from` limits which statuses may be flipped, and `appendJob` (that queue's
+ * name) leaves alone a recording an append is queued or running for: its
+ * 'processing' is the append's lock, with every output still in place. The
+ * transcode passes both: a watchdog-queued or duplicate transcode can finish
+ * at any time, including mid-append, or while a recording that still holds
+ * its old AI outputs is back in 'transcribing' for a retry.
  */
 export async function flipToReadyIfComplete(
-  mediaObjectId: string
+  mediaObjectId: string,
+  opts: {
+    from?: Array<(typeof mediaObjects.status.enumValues)[number]>;
+    appendJob?: string;
+  } = {}
 ): Promise<void> {
   const ai = await getAiOutputByMedia(mediaObjectId);
   if (!ai) return;
@@ -143,27 +156,55 @@ export async function flipToReadyIfComplete(
   // Title/summary + chapters + action items are all required. Empty arrays
   // (for chapters/action_items) COUNT as complete — they're valid outputs
   // for short/single-topic recordings.
-  const hasTitleSummary =
-    ai.titleSuggested !== null && ai.summary !== null;
-  const hasChapters = ai.chapters !== null;
-  const hasActionItems = ai.actionItems !== null;
+  const hasAiOutputs =
+    ai.titleSuggested !== null &&
+    ai.summary !== null &&
+    ai.chapters !== null &&
+    ai.actionItems !== null;
 
   const [media] = await db
     .select({
-      status: mediaObjects.status,
+      type: mediaObjects.type,
       thumb: mediaObjects.compositeThumbnailKey,
+      playback: mediaObjects.playbackMp4Key,
     })
     .from(mediaObjects)
     .where(eq(mediaObjects.id, mediaObjectId))
     .limit(1);
   if (!media) return;
 
-  const hasThumb = media.thumb !== null;
-
-  if (hasTitleSummary && hasChapters && hasActionItems && hasThumb) {
+  const complete = isReadyComplete({
+    type: media.type,
+    hasAiOutputs,
+    hasThumbnail: media.thumb !== null,
+    hasPlayback: media.playback !== null,
+  });
+  if (complete) {
     await db
       .update(mediaObjects)
       .set({ status: "ready", failureReason: null, updatedAt: sql`now()` })
-      .where(eq(mediaObjects.id, mediaObjectId));
+      .where(
+        and(
+          eq(mediaObjects.id, mediaObjectId),
+          opts.from ? inArray(mediaObjects.status, opts.from) : undefined,
+          // Qualified: pgboss.job has an id column of its own.
+          opts.appendJob
+            ? sql`not exists (select 1 from pgboss.job a where a.name = ${opts.appendJob}
+                and a.data->>'targetId' = ${mediaObjects}.id::text
+                and a.state in ('created', 'retry', 'active'))`
+            : undefined
+        )
+      );
+    return;
+  }
+  // The AI jobs record a reason on every failed attempt and count on the flip
+  // to clear it once a later attempt succeeds. A video can now wait here for
+  // playback.mp4 after that success: don't let the stale AI message become
+  // the reason the watchdog reports if the transcode never lands.
+  if (hasAiOutputs) {
+    await db
+      .update(mediaObjects)
+      .set({ failureReason: null })
+      .where(and(eq(mediaObjects.id, mediaObjectId), ne(mediaObjects.status, "failed")));
   }
 }

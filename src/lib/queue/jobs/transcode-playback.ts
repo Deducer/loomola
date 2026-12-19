@@ -10,6 +10,10 @@ import { and, eq, isNull } from "drizzle-orm";
 import { probeFps } from "@/lib/review/probe-fps";
 import { enqueueHlsRenditions } from "@/lib/queue/boss";
 import { playbackKeyForComposite } from "@/lib/recordings/artifact-keys";
+import { playbackArgs } from "@/lib/playback/ladder";
+import { flipToReadyIfComplete } from "@/db/queries/ai-outputs";
+import { probeSource } from "./hls-renditions";
+import { APPEND_CLIP_JOB } from "./append-clip";
 
 export const TRANSCODE_PLAYBACK_JOB = "transcode_playback";
 
@@ -28,24 +32,64 @@ export async function runTranscodePlaybackJob(
   const outputPath = join(dir, "playback.mp4");
   const playbackKey = playbackKeyForComposite(data.compositeKey);
 
-  try {
-    await ffmpegTranscodePlayback(inputUrl, outputPath);
+  // An append may have replaced the composite while ffmpeg ran (or before a
+  // retry): never overwrite or repoint playback with older footage.
+  const isCurrent = and(
+    eq(mediaObjects.id, data.mediaObjectId),
+    eq(mediaObjects.r2CompositeKey, data.compositeKey)
+  );
+  const stillCurrent = async () =>
+    (
+      await db
+        .select({ playback: mediaObjects.playbackMp4Key })
+        .from(mediaObjects)
+        .where(isCurrent)
+        .limit(1)
+    )[0];
+  // A video is not ready without playback.mp4, and it is usually the last
+  // piece to land (after the AI outputs and the thumbnail). Only from the
+  // states that wait on it and never under an append's lock: this job can
+  // also finish mid-append, or while a retry has the recording back in
+  // 'transcribing' with its old AI outputs still in place.
+  const markReady = () =>
+    flipToReadyIfComplete(data.mediaObjectId, {
+      from: ["processing", "failed"],
+      appendJob: APPEND_CLIP_JOB,
+    });
+  // A second job for the same composite (owner retry, watchdog, a job the
+  // queue revived after a deploy): never rewrite a file viewers may be
+  // streaming. The first run may have died between saving it and the flip.
+  // The renditions are not queued again here: with nothing to tell a pending
+  // HLS job from a lost one, that would encode the whole ladder twice for
+  // every long transcode the watchdog doubled.
+  const alreadySaved = async () => {
+    console.log(`[transcode-playback] ${playbackKey} already saved for ${data.mediaObjectId}`);
+    await markReady();
+  };
 
-    // An append may have replaced the composite while ffmpeg ran (or before a
-    // retry): never overwrite or repoint playback with older footage.
-    const isCurrent = and(
-      eq(mediaObjects.id, data.mediaObjectId),
-      eq(mediaObjects.r2CompositeKey, data.compositeKey)
-    );
-    const [current] = await db
-      .select({ id: mediaObjects.id })
-      .from(mediaObjects)
-      .where(isCurrent)
-      .limit(1);
-    if (!current) {
+  try {
+    const before = await stillCurrent();
+    if (!before) {
       console.log(`[transcode-playback] dropped ${data.compositeKey}: no longer current`);
       return;
     }
+    if (before.playback === playbackKey) return await alreadySaved();
+
+    // The probe only refines the encode (level, bitrate ceiling for the size).
+    // A file ffprobe can't describe may still transcode, so never stop on it.
+    const source = await probeSource(inputUrl, AbortSignal.timeout(60_000)).catch((err) => {
+      console.warn(`[transcode-playback] probe failed for ${data.mediaObjectId}:`, err);
+      return null;
+    });
+    await ffmpegTranscodePlayback(playbackArgs({ input: inputUrl, output: outputPath, source }));
+
+    const after = await stillCurrent();
+    if (!after) {
+      console.log(`[transcode-playback] dropped ${data.compositeKey}: no longer current`);
+      return;
+    }
+    // Another encode of the same composite finished while this one ran.
+    if (after.playback === playbackKey) return await alreadySaved();
     await uploadFile(playbackKey, outputPath, "video/mp4");
 
     const updated = await db
@@ -71,45 +115,21 @@ export async function runTranscodePlaybackJob(
     console.log(`[transcode-playback] saved ${playbackKey} for ${data.mediaObjectId}`);
 
     // Best-effort: the MP4 above already plays, so this never fails the job.
+    // Before the flip, which can throw (the retry settles it in alreadySaved)
+    // and must not be what skips the renditions.
     try {
       await enqueueHlsRenditions(data);
     } catch (err) {
       console.error(`[transcode-playback] failed to enqueue HLS for ${data.mediaObjectId}:`, err);
     }
+    await markReady();
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 }
 
-function ffmpegTranscodePlayback(inputUrl: string, outputPath: string): Promise<void> {
+function ffmpegTranscodePlayback(args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    const args = [
-      "-hide_banner",
-      "-loglevel",
-      "error",
-      "-i",
-      inputUrl,
-      "-map",
-      "0:v:0",
-      "-map",
-      "0:a:0?",
-      "-c:v",
-      "libx264",
-      "-preset",
-      "veryfast",
-      "-crf",
-      "23",
-      "-pix_fmt",
-      "yuv420p",
-      "-movflags",
-      "+faststart",
-      "-c:a",
-      "aac",
-      "-b:a",
-      "128k",
-      "-y",
-      outputPath,
-    ];
     const proc = spawn(ffmpegPath, args, { stdio: ["ignore", "ignore", "pipe"] });
     const errChunks: Buffer[] = [];
     proc.stderr.on("data", (chunk) => errChunks.push(chunk));

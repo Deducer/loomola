@@ -27,6 +27,7 @@ import { videoExtensionForKey } from "@/lib/recordings/artifact-keys";
 import { HlsBootFallback } from "@/components/viewer/hls-boot-fallback";
 import {
   playbackKeyFor,
+  waitingNoticeFor,
   summaryPlaceholderFor,
   transcriptPlaceholderFor,
 } from "@/lib/playback/watchable";
@@ -194,10 +195,23 @@ export default async function SharePage({
   const trimEndSec =
     rec.trimEndSec != null ? parseFloat(String(rec.trimEndSec)) : null;
 
-  const displayTitle = rec.title || rec.aiTitle || "Untitled recording";
+  // A visitor can arrive before the AI title does: no placeholder wording.
+  const displayTitle =
+    rec.title ||
+    visitorAiTitle(rec.aiTitle) ||
+    (isOwner ? "Untitled recording" : brand?.name ? `A video from ${brand.name}` : "Shared video");
   // Watchable as soon as the upload is whole, before transcript and AI finish.
   const playbackKey = playbackKeyFor(rec);
   const signedVideoUrl = playbackKey ? await presignGet(playbackKey) : null;
+  // The stored thumbnail, not /thumbnail.jpg: that route answers with the
+  // Loomola logo (cached for an hour) when there is no thumbnail yet.
+  // It is the frame 1 s into the untrimmed file, so not when a trim starts
+  // later than that: it would show footage the owner cut.
+  const posterUrl =
+    signedVideoUrl && rec.compositeThumbnailKey && !(trimStartSec && trimStartSec > 1)
+      ? await presignGet(rec.compositeThumbnailKey)
+      : null;
+  const waiting = waitingNoticeFor(rec.status, isOwner);
   const renditions = activeHls(rec);
   const hls = renditions
     ? {
@@ -285,9 +299,13 @@ export default async function SharePage({
                 <span className="inline-flex items-center gap-1.5">
                   <span
                     aria-hidden="true"
-                    className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent"
+                    className={
+                      waiting.failed
+                        ? "h-1.5 w-1.5 rounded-full bg-destructive"
+                        : "h-1.5 w-1.5 animate-pulse rounded-full bg-accent"
+                    }
                   />
-                  {rec.status}
+                  {waiting.label}
                 </span>
               </>
             )}
@@ -309,6 +327,7 @@ export default async function SharePage({
             layout="split"
             slug={slug}
             signedVideoUrl={signedVideoUrl}
+            posterUrl={posterUrl}
             hls={hls}
             originalType={hls ? originalType : null}
             accentColor={playerAccent}
@@ -341,41 +360,23 @@ export default async function SharePage({
         ) : (
           <div className="rounded-xl border border-dashed border-border bg-bg-subtle/40 p-12 text-center">
             <div className="inline-flex items-center gap-2 text-base font-medium text-text">
-              {rec.status === "failed" ? (
-                <span
-                  aria-hidden="true"
-                  className="h-2 w-2 rounded-full bg-destructive"
-                />
-              ) : (
-                <span
-                  aria-hidden="true"
-                  className="h-2 w-2 animate-pulse rounded-full bg-accent"
-                />
-              )}
-              {rec.status === "failed"
-                ? "Processing failed"
-                : rec.status === "transcribing"
-                  ? "Transcription in progress"
-                  : rec.status === "processing"
-                    ? "AI outputs generating"
-                    : rec.status === "uploading"
-                      ? "Uploading"
-                      : "Not ready"}
+              <span
+                aria-hidden="true"
+                className={
+                  waiting.failed
+                    ? "h-2 w-2 rounded-full bg-destructive"
+                    : "h-2 w-2 animate-pulse rounded-full bg-accent"
+                }
+              />
+              {waiting.title}
             </div>
-            {rec.status === "failed" ? (
-              <p className="mt-3 text-sm text-text-subtle">
-                {/* failure_reason can mention provider/billing details —
-                    owner-only. Visitors get a neutral line. */}
-                {isOwner && rec.failureReason
-                  ? rec.failureReason
-                  : "The owner has been notified and can retry from their dashboard."}
-              </p>
-            ) : (
-              <p className="mt-3 text-sm text-text-subtle">
-                Usually ready in under a minute — this page updates
-                automatically when it&apos;s done.
-              </p>
-            )}
+            <p className="mt-3 text-sm text-text-subtle">
+              {/* failure_reason can mention provider/billing details:
+                  owner-only. */}
+              {waiting.failed && isOwner && rec.failureReason
+                ? rec.failureReason
+                : waiting.detail}
+            </p>
           </div>
         )}
         {hls && !compareWith && <HlsBootFallback />}
@@ -473,7 +474,14 @@ function appOrigin(): string {
 function metadataTitle(rec: Awaited<ReturnType<typeof getRecordingBySlug>>): string {
   if (!rec) return "Loomola recording";
   if (rec.passwordHash) return "Protected Loomola recording";
-  return rec.title || rec.aiTitle || "Untitled recording";
+  return rec.title || visitorAiTitle(rec.aiTitle) || "Shared video";
+}
+
+/** The AI jobs store "Untitled recording" as the title of a recording with no
+ *  speech (the title must be non-null for it to become ready). That is our
+ *  placeholder, not a title to show a visitor. */
+function visitorAiTitle(aiTitle: string | null | undefined): string | null {
+  return aiTitle && aiTitle !== "Untitled recording" ? aiTitle : null;
 }
 
 function metadataDescription(
@@ -483,7 +491,11 @@ function metadataDescription(
   if (rec.passwordHash) return "Open this Loomola link to enter the password.";
 
   const fallback = "Watch this Loomola recording.";
-  const text = (rec.aiSummary ?? fallback).replace(/\s+/g, " ").trim();
+  // The summary the AI jobs store for a recording with no speech is ours,
+  // not something to put in a link preview.
+  const summary =
+    rec.aiSummary === "This recording has no detected speech." ? null : rec.aiSummary;
+  const text = (summary ?? fallback).replace(/\s+/g, " ").trim();
   if (text.length <= 180) return text;
   return `${text.slice(0, 177).trimEnd()}...`;
 }

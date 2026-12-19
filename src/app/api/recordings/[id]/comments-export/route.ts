@@ -31,11 +31,15 @@ export async function GET(
   const title = rec.title || rec.slug;
   let body: string;
   if (format === "fcpxml") {
-    const key = rec.playbackMp4Key ?? rec.r2CompositeKey;
+    const trimmed = rec.trimStartSec != null && rec.trimEndSec != null;
+    // Probe the file the export names below: playback.mp4 is capped at 1080p,
+    // the composite a trimmed recording downloads is not.
+    const key = trimmed
+      ? (rec.r2CompositeKey ?? rec.playbackMp4Key)
+      : (rec.playbackMp4Key ?? rec.r2CompositeKey);
     if (!key) return NextResponse.json({ error: "not_ready" }, { status: 409 });
     // Describe the real file so File > Relink Files accepts the download.
     const info = await probeVideoInfo(await presignGet(key)).catch(() => null);
-    const trimmed = rec.trimStartSec != null && rec.trimEndSec != null;
     // The edit page's matching download: the playback MP4, or the composite
     // when a trim hides that one.
     const mediaFilename =

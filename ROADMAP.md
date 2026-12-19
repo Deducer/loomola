@@ -343,7 +343,7 @@ A full product audit (cost, reliability, security, web/desktop UX) followed by t
 |---|---|
 | **Transcription cost** | Audio notes are transcribed from the mono `mixed.m4a` with free diarization instead of the stereo `transcript-channels.m4a` with `multichannel: true` (Deepgram bills multichannel per channel — every meeting was billed 2x). The stereo file is no longer produced or stored at all. Speaker-suggestion's channel fast-path now only fires for `deepgram-live` transcripts; batch transcripts use the speech-share self-detection path. |
 | **Real trash + storage reaper** | Deletion used to be cosmetic (soft-delete only; no `DeleteObject` call existed anywhere). New `purge_deleted` pg-boss cron (daily 04:20 UTC) hard-deletes recordings trashed > `TRASH_RETENTION_DAYS` (default 30): note attachments by key, all other artifacts via slug-prefix deletion, then the row (FK cascades reclaim transcripts/ai_outputs/embeddings/comments/views). New `/trash` page (sidebar link) with Restore + two-tap Delete forever and days-remaining countdown. `POST /api/recordings/[id]/restore` and `.../purge`. |
-| **Processing-status liveness** | Dashboard cards, notes list, edit page, and the share page's not-ready view now update `uploading → transcribing → processing → ready` without a manual reload. `useStatusPoll` hook (backoff to 20s, hidden-tab pause, 10-min give-up) + slim `GET /api/recordings/status?ids=` and `GET /api/v/:slug/status` endpoints. The share page's "catches up automatically" copy — previously false — is now true. |
+| **Processing-status liveness** | Dashboard cards, notes list, edit page, and the share page's not-ready view now update `uploading → transcribing → processing → ready` without a manual reload. `useStatusPoll` hook (backoff to 20s, hidden-tab pause, 10-min give-up; the recording watchers use 30s and 200 min since 2026-12-19) + slim `GET /api/recordings/status?ids=` and `GET /api/v/:slug/status` endpoints. The share page's "catches up automatically" copy — previously false — is now true. |
 | **Note-page poll hygiene** | The enhance poll was an unbounded 3s `setInterval` that shipped the full summary/chapters/actionItems jsonb every tick (and de-TOASTed the transcript for a length check) even from hidden tabs. Now polls a new `?statusOnly=1` scalar variant with backoff/visibility-guard/give-up and fetches the full payload once on completion. Obsidian-status poll got the same treatment. |
 | **Security** | `hashVisitor` keys on the **last** X-Forwarded-For entry (Traefik-appended, unforgeable) instead of the client-controlled first entry — rotating spoofed XFF could previously bypass every visitor rate limit (share-password brute-force, comments) and flood first-view emails. `POST /api/v/:slug/view` gains a 60/5min IP-keyed rate limit (`hashVisitorIp`; the UA half of the visitor hash is client-rotatable). `INTEGRATION_API_TOKEN` export routes (bundle.zip, per-note export) now pin to the MCP owner account instead of exporting every user's data on multi-user instances. |
 | **Egress quick wins** | Comment-post + unlock routes use the slim slug query; `search_tsv` (transcript-sized, only ever used in SQL WHERE) stripped from `getTranscriptByRecording` / `getAudioNotePageData` / `getMediaById`; desktop `recent` route stops pulling 200K-char summaries it discarded (`includeSummary: false`); `pruneExpiredNonces` wired to the watchdog tick so `webhook_nonces` stops growing forever. |
@@ -562,6 +562,19 @@ An agent that follows a call while it records. Spec: [`docs/superpowers/specs/20
 | `scripts/partner-shadow.mjs` log-only watcher | Built, gate unit-tested, model call tried on a made-up transcript |
 | Deploy, set the flag, run the watcher against real calls | Open |
 | Partner tab, worker, playbooks for real call types (phase 1) | Open, waits on the shadow results |
+
+## Shared links always play (🔨 built 2026-12-19 on `feat/PERS-502-shared-links-always-play`, not deployed)
+
+Plane PERS-502. First of four batches from the December review of Loomola for client-facing video (the others: a per-recording "proposal mode", the desktop send loop, honest view tracking). Details for agents: CLAUDE.md, *Shared links always play*.
+
+| Piece | What was built |
+|---|---|
+| Ready means watchable | A video is not `ready` until `playback.mp4` exists, so for the first 3 hours a visitor is never handed the raw recording because the transcode is late. |
+| Recovery | The watchdog queues the transcode again when it went missing; Retry does too, queueing only what is missing. Failed after 3 hours (24 with a transcode still queued), with its own reason. |
+| Capped encode | New `playback.mp4` files are at most 1080p with a 4 Mbps ceiling, a level when the source can be probed, a forced keyframe every 4 s. Frame times unchanged. |
+| Share page | Poster before play, plain "almost ready" wording for visitors, no placeholder title. Status polls run 200 minutes. |
+
+**Open:** deploy and watch one desktop recording go from Stop to `ready`; check the poster and waiting state in a real browser and on a phone; older recordings keep their uncapped `playback.mp4` (a re-encode script is not written); the desktop does not announce a video that goes from failed to ready; link previews show the generic image until the video is watchable; `tests/integration/watchdog-db.test.ts` is not in CI.
 
 ## Adaptive playback and early viewing (🔨 built 2026-12-03; adaptive part off by default)
 

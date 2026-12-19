@@ -132,6 +132,9 @@ node scripts/loomola.mjs tools
 node scripts/loomola.mjs call loomola_search '{"query":"pricing","limit":5}'
 ```
 
+`--wait` returns when the recording is `ready` or `failed`, or after 40 minutes with `timedOut: true`. A video is `ready` only once its playable copy (`playback.mp4`) exists, so a long upload waits for that transcode; `steps.playbackTranscode` in the status shows whether it is still pending.
+
+
 `upload` needs `ffprobe` on the PATH for the duration. If a PUT fails it moves
 the half-made recording to the trash.
 

@@ -56,7 +56,9 @@ export function buildCSP(opts: SecurityHeaderOptions): string {
     // inline styles + brand custom-color injection.
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
-    "img-src 'self' https: data: blob:",
+    // The storage origin as well: a self-hosted bucket can be plain http
+    // (MinIO), and thumbnails and the player's poster are signed URLs on it.
+    `img-src 'self' https: data: blob: ${storage}`,
     `media-src 'self' ${storage} blob:`,
     ["connect-src 'self'", "https://*.supabase.co", "wss://*.supabase.co", storage].join(" "),
     "worker-src 'self' blob:",

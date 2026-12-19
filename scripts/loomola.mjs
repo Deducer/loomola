@@ -171,7 +171,10 @@ async function putPart(url, buf, attempts = 4) {
   throw lastErr;
 }
 
-async function waitForReady(recording, timeoutSec = 900) {
+// "ready" includes the playback transcode (a video is not ready until
+// playback.mp4 exists). 40 minutes outlasts one watchdog re-queue of it; on
+// timedOut, steps.playbackTranscode in the status says what is still pending.
+async function waitForReady(recording, timeoutSec = 2400) {
   const started = Date.now();
   let last;
   while (Date.now() - started < timeoutSec * 1000) {

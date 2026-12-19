@@ -115,6 +115,12 @@ html, body {
 .plyr-rounded {
   --plyr-video-background: color-mix(in srgb, var(--plyr-color-main) 12%, black);
 }
+/* The still before play is the <video>'s own poster. Plyr's copy of it comes
+   back whenever the player is paused at exactly 0:00 (first chapter, seek bar
+   far left), covering the real first frame with the frame from 1 s in. */
+.plyr-rounded .plyr__poster {
+  display: none;
+}
 .plyr-rounded .plyr__video-wrapper video {
   object-fit: contain;
 }

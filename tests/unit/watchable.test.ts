@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  isReadyComplete,
   isWatchable,
   playbackKeyFor,
   summaryPlaceholderFor,
   transcriptPlaceholderFor,
+  waitingNoticeFor,
 } from "@/lib/playback/watchable";
 
 const r = (o = {}) => ({
@@ -97,6 +99,26 @@ describe("isWatchable", () => {
   });
 });
 
+describe("isReadyComplete", () => {
+  const done = { type: "video", hasAiOutputs: true, hasThumbnail: true, hasPlayback: true };
+
+  it("keeps a video out of ready until playback.mp4 exists", () => {
+    // Ready is what lets a visitor be served the composite, and a recorder's
+    // composite is the raw capture: native screen size, tens of Mbps.
+    expect(isReadyComplete(done)).toBe(true);
+    expect(isReadyComplete({ ...done, hasPlayback: false })).toBe(false);
+  });
+
+  it("still needs the AI outputs and the thumbnail", () => {
+    expect(isReadyComplete({ ...done, hasAiOutputs: false })).toBe(false);
+    expect(isReadyComplete({ ...done, hasThumbnail: false })).toBe(false);
+  });
+
+  it("asks nothing about playback of an audio note", () => {
+    expect(isReadyComplete({ ...done, type: "audio", hasPlayback: false })).toBe(true);
+  });
+});
+
 describe("transcriptPlaceholderFor", () => {
   it("says the transcript is coming while the pipeline runs", () => {
     expect(transcriptPlaceholderFor("transcribing", false)).toBe("Transcript in progress");
@@ -141,5 +163,39 @@ describe("summaryPlaceholderFor", () => {
 
   it("shows nothing for a ready recording that has no summary", () => {
     expect(summaryPlaceholderFor("ready", false)).toBeNull();
+  });
+});
+
+describe("waitingNoticeFor", () => {
+  const INTERNAL = /transcri|\bAI\b|processing|upload|pipeline|owner|dashboard/i;
+
+  it("tells a visitor the video is nearly there, without our status words", () => {
+    for (const status of ["uploading", "transcribing", "processing"]) {
+      const notice = waitingNoticeFor(status, false);
+      expect(notice.label).toBe("Almost ready");
+      expect(notice.title).toBe("This video is almost ready");
+      expect(notice.failed).toBe(false);
+      // The page keeps checking for hours, but never promise "no need to refresh".
+      expect(notice.detail).not.toMatch(/refresh/i);
+      expect(`${notice.label} ${notice.title} ${notice.detail}`).not.toMatch(INTERNAL);
+    }
+  });
+
+  it("gives a visitor a plain line when the video cannot be shown", () => {
+    const notice = waitingNoticeFor("failed", false);
+    expect(notice.failed).toBe(true);
+    expect(notice.label).toBe("Unavailable");
+    expect(`${notice.title} ${notice.detail}`).not.toMatch(INTERNAL);
+    // Not "the owner has been notified": that is only true with mail set up.
+    expect(notice.detail).not.toMatch(/notified/);
+  });
+
+  it("tells the owner what is actually happening", () => {
+    expect(waitingNoticeFor("uploading", true).title).toBe("Uploading");
+    // Past upload, an unwatchable video is waiting for playback.mp4.
+    expect(waitingNoticeFor("transcribing", true).title).toBe("Preparing the playable copy");
+    expect(waitingNoticeFor("processing", true).title).toBe("Preparing the playable copy");
+    expect(waitingNoticeFor("processing", true).label).toBe("processing");
+    expect(waitingNoticeFor("failed", true)).toMatchObject({ title: "Processing failed", failed: true });
   });
 });

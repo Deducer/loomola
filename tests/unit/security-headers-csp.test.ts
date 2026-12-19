@@ -36,6 +36,8 @@ describe("buildCSP", () => {
     });
     const csp = buildCSP({});
     expect(csp).toContain("media-src 'self' http://localhost:9000 blob:");
+    // Thumbnails and the player's poster are signed URLs on the same bucket.
+    expect(csp).toContain("img-src 'self' https: data: blob: http://localhost:9000");
     expect(csp).not.toContain("minio:9000");
   });
 
