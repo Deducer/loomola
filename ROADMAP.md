@@ -563,7 +563,7 @@ An agent that follows a call while it records. Spec: [`docs/superpowers/specs/20
 | Deploy, set the flag, run the watcher against real calls | Open |
 | Partner tab, worker, playbooks for real call types (phase 1) | Open, waits on the shadow results |
 
-## Shared links always play (🔨 built 2026-12-19 on `feat/PERS-502-shared-links-always-play`, not deployed)
+## Shared links always play (✅ shipped 2026-12-19)
 
 Plane PERS-502. First of four batches from the December review of Loomola for client-facing video (the others: a per-recording "proposal mode", the desktop send loop, honest view tracking). Details for agents: CLAUDE.md, *Shared links always play*.
 
@@ -574,7 +574,9 @@ Plane PERS-502. First of four batches from the December review of Loomola for cl
 | Capped encode | New `playback.mp4` files are at most 1080p with a 4 Mbps ceiling, a level when the source can be probed, a forced keyframe every 4 s. Frame times unchanged. |
 | Share page | Poster before play, plain "almost ready" wording for visitors, no placeholder title. Status polls run 200 minutes. |
 
-**Open:** deploy and watch one desktop recording go from Stop to `ready`; check the poster and waiting state in a real browser and on a phone; older recordings keep their uncapped `playback.mp4` (a re-encode script is not written); the desktop does not announce a video that goes from failed to ready; link previews show the generic image until the video is watchable; `tests/integration/watchdog-db.test.ts` is not in CI.
+**Checked at ship:** a Retina-size 30 Mbps upload came out as a 1670×1080, 1.8 Mbps `playback.mp4`; signed out, the link showed the waiting text, then the poster, then played.
+
+**Open:** watch one desktop recording go from Stop to `ready`; check the poster and waiting state on a phone; older recordings keep their uncapped `playback.mp4` (a re-encode script is not written); the desktop does not announce a video that goes from failed to ready; link previews show the generic image until the video is watchable; `tests/integration/watchdog-db.test.ts` is not in CI.
 
 ## Adaptive playback and early viewing (🔨 built 2026-12-03; adaptive part off by default)
 
