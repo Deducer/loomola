@@ -25,11 +25,18 @@ for the curated notes.
 
 ### Changed
 
+- **A video is "ready" only once it is watchable.** Ready used to arrive when the AI outputs and thumbnail existed, usually before the playback transcode, and a link opened in that gap streamed the raw recording (often Retina size at 8 to 50 Mbps). Ready now also needs `playback.mp4`, so the desktop alert, `loomola upload --wait` (now up to 40 minutes), the dashboard and link previews all wait for it. Recordings that were already ready are unaffected.
+- **Playback copies are capped.** New `playback.mp4` files are at most 1080 on the short side with a bitrate ceiling (4 Mbps above 720p) and a keyframe every 4 seconds, so they start faster and stall less on ordinary connections. Frame times are unchanged, so comment timecodes hold. Downloads of the original are untouched; recordings transcoded earlier keep their old copy.
+- **Share page waiting state and poster.** A visitor who opens a link before the video is watchable sees "This video is almost ready" instead of internal status words, and never a placeholder title. The player shows the thumbnail as a still frame until the first frame is on screen. The page keeps checking for 200 minutes.
+- **Stuck videos repair themselves.** If the playback transcode is lost (a restart mid-encode, a failed job), the watchdog queues it again, once per half hour. A video still without a playable copy after 3 hours (24 while a transcode is queued or running) is marked failed with its own reason. Retry queues only what is missing: it no longer re-runs finished AI outputs or re-transcribes a video with no speech.
+
 - **Visitor comment limit raised from 3 to 10 per 5 minutes**, so a reviewer can leave several notes in a row; the owner's own replies skip the limit and the notification email.
 
 - **Free Supabase cloud is now the documented default.** After the egress fixes below, a single user stays well within the free tier (media is served from your own object storage, never through Supabase). The README spells out the two database/auth options — free cloud (default) vs self-hosted ($0 forever) — and the free-tier caveats.
 
 ### Fixed
+
+- **Final Cut export for trimmed recordings** describes the file it names (the composite) rather than the capped playback copy, and reads rotated phone clips with the right width and height.
 
 - **Player skip buttons respect the drawing lock and trim**, like the keys.
 - **Removing a note attachment now deletes the stored file.** `DELETE /api/notes/:id/attachments/:attachmentId` used to delete only the database row, leaving the image in object storage where nothing could find it again.
