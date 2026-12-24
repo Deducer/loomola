@@ -6,17 +6,21 @@ import { Lock, LockOpen, Settings, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { cn } from "@/lib/cn";
 
 type BrandOption = { id: string; name: string };
 
 export function SettingsSection({
   recordingId,
   hasPassword,
+  clientFacing,
   brandProfileId,
   brandOptions,
 }: {
   recordingId: string;
   hasPassword: boolean;
+  /** Null where it doesn't apply (audio has no public page). */
+  clientFacing: boolean | null;
   brandProfileId: string | null;
   brandOptions: BrandOption[];
 }) {
@@ -25,6 +29,7 @@ export function SettingsSection({
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [clientError, setClientError] = useState<string | null>(null);
 
   async function savePassword() {
     if (password.length < 4) {
@@ -64,6 +69,27 @@ export function SettingsSection({
       }
       setOpenPwd(false);
       router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changeClientFacing(next: boolean) {
+    setBusy(true);
+    setClientError(null);
+    try {
+      const res = await fetch(`/api/recordings/${recordingId}/client-facing`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ clientFacing: next }),
+      });
+      if (!res.ok) {
+        setClientError(`Save failed (${res.status}).`);
+        return;
+      }
+      router.refresh();
+    } catch {
+      setClientError("Couldn't reach the server.");
     } finally {
       setBusy(false);
     }
@@ -168,6 +194,44 @@ export function SettingsSection({
           )}
           {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
         </div>
+
+        {clientFacing !== null && (
+          <div className="rounded-xl border border-border bg-bg-subtle p-3 text-sm">
+            <div className="flex items-center gap-3">
+              <span id="client-facing-label" className="text-text-muted">
+                Client-facing page
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={clientFacing}
+                aria-labelledby="client-facing-label"
+                disabled={busy}
+                onClick={() => void changeClientFacing(!clientFacing)}
+                className={cn(
+                  "relative ml-auto h-6 w-10 shrink-0 rounded-full border transition-colors disabled:opacity-60",
+                  clientFacing
+                    ? "border-accent bg-accent"
+                    : "border-border-strong bg-bg-elevated"
+                )}
+              >
+                <span
+                  className={cn(
+                    "absolute left-0 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full bg-white shadow-sm transition-transform",
+                    clientFacing ? "translate-x-[18px]" : "translate-x-1"
+                  )}
+                />
+              </button>
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-text-subtle">
+              Visitors see only the title and the video: no summary, action
+              items, chapters, transcript, comments or date.
+            </p>
+            {clientError && (
+              <p className="mt-2 text-xs text-destructive">{clientError}</p>
+            )}
+          </div>
+        )}
       </div>
     </section>
   );

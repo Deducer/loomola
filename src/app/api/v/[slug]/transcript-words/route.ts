@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getRecordingRefBySlug } from "@/db/queries/recordings";
 import { getTranscriptWordsByRecording } from "@/db/queries/transcripts";
 import { isUnlockedForStack } from "@/lib/viewer/stack-unlock";
+import { isCleanFor } from "@/lib/viewer/client-facing";
 import { getOptionalAuthUser } from "@/lib/require-auth";
 
 /**
@@ -24,6 +25,10 @@ export async function GET(
 
   if (rec.passwordHash && !isOwner && !(await isUnlockedForStack(slug, rec))) {
     return NextResponse.json({ error: "locked" }, { status: 403 });
+  }
+
+  if (isCleanFor(rec, user)) {
+    return NextResponse.json({ error: "not_available" }, { status: 403 });
   }
 
   const words = await getTranscriptWordsByRecording(rec.id);

@@ -291,6 +291,9 @@ export const mediaObjects = pgTable("media_objects", {
   versionNumber: integer("version_number"),
   // Owner-set review status (Stage 25): 'approved' | 'needs_changes' | null.
   reviewStatus: text("review_status").$type<"approved" | "needs_changes" | null>(),
+  // Client-facing page: visitors get the title and the player only. Everything
+  // else is withheld on the server, see src/lib/viewer/client-facing.ts.
+  clientFacing: boolean("client_facing").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

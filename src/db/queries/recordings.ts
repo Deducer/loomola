@@ -225,6 +225,7 @@ export async function getRecordingRefBySlug(slug: string) {
       previewSpriteKey: mediaObjects.previewSpriteKey,
       durationSeconds: mediaObjects.durationSeconds,
       versionGroupId: mediaObjects.versionGroupId,
+      clientFacing: mediaObjects.clientFacing,
       hls: mediaObjects.hls,
     })
     .from(mediaObjects)
@@ -438,6 +439,27 @@ export async function updateRecordingBrand(params: {
       and(
         eq(mediaObjects.id, params.id),
         eq(mediaObjects.ownerId, params.ownerId)
+      )
+    )
+    .returning({ id: mediaObjects.id });
+  return result.length > 0;
+}
+
+/** Videos only: audio notes have no public page. */
+export async function updateRecordingClientFacing(params: {
+  id: string;
+  ownerId: string;
+  clientFacing: boolean;
+}): Promise<boolean> {
+  const result = await db
+    .update(mediaObjects)
+    .set({ clientFacing: params.clientFacing, updatedAt: sql`now()` })
+    .where(
+      and(
+        eq(mediaObjects.id, params.id),
+        eq(mediaObjects.ownerId, params.ownerId),
+        eq(mediaObjects.type, "video"),
+        isNull(mediaObjects.deletedAt)
       )
     )
     .returning({ id: mediaObjects.id });

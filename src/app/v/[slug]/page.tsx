@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ExternalLink, Pencil } from "lucide-react";
+import { ArrowLeft, ExternalLink, EyeOff, Pencil } from "lucide-react";
 import { getOptionalAuthUser } from "@/lib/require-auth";
 import { getRecordingBySlug } from "@/db/queries/recordings";
 import { getTranscriptByRecording } from "@/db/queries/transcripts";
@@ -13,6 +13,7 @@ import { ShareStatusWatcher } from "@/components/processing-status-watcher";
 import { PasswordGate } from "@/components/viewer/password-gate";
 import { ViewerThemeToggle } from "@/components/viewer/viewer-theme-toggle";
 import { isUnlockedForStack } from "@/lib/viewer/stack-unlock";
+import { isCleanFor } from "@/lib/viewer/client-facing";
 import { listStack, type StackVersion } from "@/db/queries/versions";
 import { compareDefaults } from "@/lib/review/versions";
 import type { CompareSide } from "@/components/viewer/compare-view";
@@ -133,10 +134,17 @@ export default async function SharePage({
     );
   }
 
+  // Client-facing: this visitor gets the title and the player. Withheld data
+  // is never loaded or passed on, not just left undrawn: props of a client
+  // component are readable in the page source. That covers the other versions
+  // too (their titles, slugs and review status), so no switcher, ?v= or
+  // ?compare=.
+  const clean = isCleanFor(rec, user);
+
   // Version stack. ?v=N opens version N; ?compare=N puts version N beside
   // this one (this page's version is always the right-hand player, so the
   // comments column follows it).
-  const stack: StackVersion[] = rec.versionGroupId ? await listStack(rec) : [];
+  const stack: StackVersion[] = rec.versionGroupId && !clean ? await listStack(rec) : [];
   const current = stack.find((v) => v.id === rec.id)?.number ?? 1;
   const wantV = positionParam(query.v);
   if (wantV && stack[wantV - 1] && stack[wantV - 1].id !== rec.id) {
@@ -158,12 +166,12 @@ export default async function SharePage({
   // Skip the heavy wordTimestamps blob here — ViewerShell's TranscriptPanel
   // fetches it lazily via /api/v/[slug]/transcript-words only once a viewer
   // scrolls to the transcript. Cuts Supabase egress on share-page loads.
-  const transcript = await getTranscriptByRecording(rec.id, {
-    includeWordTimestamps: false,
-  });
+  const transcript = clean
+    ? null
+    : await getTranscriptByRecording(rec.id, { includeWordTimestamps: false });
   const words: Word[] = [];
 
-  const rawComments = await listCommentsForRecording(rec.id);
+  const rawComments = clean ? [] : await listCommentsForRecording(rec.id);
   const commentRows = rawComments.map(toReviewComment);
 
   let compareWith: CompareSide | null = null;
@@ -185,7 +193,10 @@ export default async function SharePage({
           : null,
         trimStartSec: left.trimStartSec != null ? Number(left.trimStartSec) : null,
         trimEndSec: left.trimEndSec != null ? Number(left.trimEndSec) : null,
-        comments: (await listCommentsForRecording(left.id)).map(toReviewComment),
+        // The other version can be client-facing when this one is not.
+        comments: isCleanFor(left, user)
+          ? []
+          : (await listCommentsForRecording(left.id)).map(toReviewComment),
       };
     }
   }
@@ -198,7 +209,7 @@ export default async function SharePage({
   // A visitor can arrive before the AI title does: no placeholder wording.
   const displayTitle =
     rec.title ||
-    visitorAiTitle(rec.aiTitle) ||
+    (clean ? null : visitorAiTitle(rec.aiTitle)) ||
     (isOwner ? "Untitled recording" : brand?.name ? `A video from ${brand.name}` : "Shared video");
   // Watchable as soon as the upload is whole, before transcript and AI finish.
   const playbackKey = playbackKeyFor(rec);
@@ -224,12 +235,12 @@ export default async function SharePage({
     : null;
   const playerAccent = accent ?? "#8b5cf6";
   const noSpeech = isNoSpeechTranscript(transcript);
-  const transcriptPlaceholder = transcriptPlaceholderFor(rec.status, !!transcript);
-  const summaryPlaceholder = summaryPlaceholderFor(rec.status, !!rec.aiSummary);
+  const transcriptPlaceholder = clean ? null : transcriptPlaceholderFor(rec.status, !!transcript);
+  const summaryPlaceholder = clean ? null : summaryPlaceholderFor(rec.status, !!rec.aiSummary);
   // Watchable pages widen at xl to fit the transcript column beside the player.
   // The title band shares this container so the title lines up with the
   // player's left edge at every width.
-  const contentWidth = signedVideoUrl ? "max-w-5xl xl:max-w-[1360px]" : "max-w-5xl";
+  const contentWidth = signedVideoUrl && !clean ? "max-w-5xl xl:max-w-[1360px]" : "max-w-5xl";
 
   return (
     <BrandFrame brand={brand}>
@@ -259,17 +270,20 @@ export default async function SharePage({
               />
             )}
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text-muted">
-            {brand?.name && (
+          {/* empty:hidden: a clean page without a brand has nothing here. */}
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text-muted empty:hidden">
+            {brand?.name && <span className="font-medium text-text">{brand.name}</span>}
+            {!clean && (
               <>
-                <span className="font-medium text-text">{brand.name}</span>
-                <span aria-hidden="true" className="text-text-subtle">
-                  ·
-                </span>
+                {brand?.name && (
+                  <span aria-hidden="true" className="text-text-subtle">
+                    ·
+                  </span>
+                )}
+                <span>{formatRelativeTime(rec.createdAt)}</span>
               </>
             )}
-            <span>{formatRelativeTime(rec.createdAt)}</span>
-            {rec.type === "video" && (isOwner || rec.reviewStatus) && (
+            {!clean && rec.type === "video" && (isOwner || rec.reviewStatus) && (
               <>
                 <span aria-hidden="true" className="text-text-subtle">
                   ·
@@ -293,9 +307,11 @@ export default async function SharePage({
             )}
             {!signedVideoUrl && (
               <>
-                <span aria-hidden="true" className="text-text-subtle">
-                  ·
-                </span>
+                {(!clean || brand?.name) && (
+                  <span aria-hidden="true" className="text-text-subtle">
+                    ·
+                  </span>
+                )}
                 <span className="inline-flex items-center gap-1.5">
                   <span
                     aria-hidden="true"
@@ -310,6 +326,12 @@ export default async function SharePage({
               </>
             )}
           </div>
+          {isOwner && rec.clientFacing && (
+            <p className="mt-2 flex items-center gap-1.5 text-xs text-text-subtle">
+              <EyeOff aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              Client-facing: visitors see a clean page with only the title and the video.
+            </p>
+          )}
         </div>
       </section>
 
@@ -331,9 +353,10 @@ export default async function SharePage({
             hls={hls}
             originalType={hls ? originalType : null}
             accentColor={playerAccent}
-            summary={rec.aiSummary}
-            chapters={rec.aiChapters ?? []}
-            actionItems={rec.aiActionItems ?? []}
+            playerOnly={clean}
+            summary={clean ? null : rec.aiSummary}
+            chapters={clean ? [] : (rec.aiChapters ?? [])}
+            actionItems={clean ? [] : (rec.aiActionItems ?? [])}
             words={words}
             fullText={transcript?.fullText ?? ""}
             transcriptPlaceholder={transcriptPlaceholder}
@@ -474,6 +497,8 @@ function appOrigin(): string {
 function metadataTitle(rec: Awaited<ReturnType<typeof getRecordingBySlug>>): string {
   if (!rec) return "Loomola recording";
   if (rec.passwordHash) return "Protected Loomola recording";
+  // Previews are for visitors, so no AI title or summary, whoever asks.
+  if (rec.clientFacing) return rec.title || "Shared video";
   return rec.title || visitorAiTitle(rec.aiTitle) || "Shared video";
 }
 
@@ -491,6 +516,7 @@ function metadataDescription(
   if (rec.passwordHash) return "Open this Loomola link to enter the password.";
 
   const fallback = "Watch this Loomola recording.";
+  if (rec.clientFacing) return fallback;
   // The summary the AI jobs store for a recording with no speech is ours,
   // not something to put in a link preview.
   const summary =

@@ -584,6 +584,21 @@ Plane PERS-502. First of four batches from the December review of Loomola for cl
 
 **Where the other three batches stand:** decided 2026-12-19 that Upwork proposal links go out on real Loom for now, and Loomola is for client updates after hire and Frame.io-style review. The three batches below were scoped for proposals and need re-scoping for that use before any is built; they are in *Open follow-ups*.
 
+## Client-facing page, first slice (🔨 built 2026-12-23 on `claude/client-facing-mode`, not deployed)
+
+A deliberately small part of *Client-facing mode per recording* below: a per-recording switch, off by default, after which visitors get the title and the player only. Details for agents: CLAUDE.md, *Client-facing page*.
+
+| Piece | What was built |
+|---|---|
+| Clean page | No AI summary, action items, chapters, transcript, comments, date, review status or other versions, and none of it in the page source. |
+| Public routes | `transcript-words` and `comments` (read and post) refuse anyone but the owner. |
+| Link preview | The recording's own title, no AI title or summary. |
+| Setting it | Edit page, MCP, CLI; new versions inherit it. Migration `0046`. |
+
+**Checked locally** (production build, throwaway Postgres and MinIO): visitor, owner and ordinary links in Chromium, page source and routes, upload through the CLI, the migration over existing rows.
+
+**Still to observe:** a real link preview in the apps where links are sent; Safari and a real phone.
+
 ## Adaptive playback and early viewing (🔨 built 2026-12-03; adaptive part off by default)
 
 Spec: [`2026-12-03-adaptive-playback-design.md`](docs/superpowers/specs/2026-12-03-adaptive-playback-design.md). Migration `0039_hls.sql` (one nullable column).
@@ -657,7 +672,7 @@ Open before turning it on (owner):
 |---|---|---|
 | **~~Mic survives a device change mid-recording~~ (built in Stage 20, deploy pending)** | `MicrophoneCaptureCoordinator.scheduleEngineRestart` deliberately suppresses engine restarts during file-backed audio notes, so an input switch mid-call (AirPods connecting, Zoom grabbing the mic, sample-rate change) silences the mic for the rest of the note. Since 2026-09-22 the write-health alert at least notifies the user, but audio is still lost. Fix: restart the engine into the same `AudioAssetWriter` (it already resamples any input rate to 48 kHz). Found while fixing the Bluetooth 24 kHz encoder failure (commit 171d2ad). | ~half day + real-device test |
 | **Attendee-less speaker attribution** (Me part solved by Stage 20's mic-track detection; naming others without attendees is spec Phase 2) | Roughly half of real calls have no linkable calendar event (ad-hoc FaceTime, hand-typed calendar blocks with no invitees) — the `suggest_speakers` worker hard-skips without attendees. Option: let the Stage-17 LLM evidence pass run against the user's People library + names spoken in the transcript, keeping the verbatim-quote verification gate. Deliberately loosens Path-B strictness — needs a design decision first. | ~1 day |
-| **Client-facing mode per recording** (batch 2 of the December review; was "proposal mode") | Hide AI blocks, transcript, comments (refused on the server) and the date; a plain-text call to action; neutral host root; the real title in link previews. Re-scope for client updates first: a review link wants comments on, a status update may not. | Medium |
+| **Client-facing mode per recording** (batch 2 of the December review; was "proposal mode") | Hiding the AI blocks, transcript, comments and date, and the real title in link previews, are built (*Client-facing page, first slice*). Left: a plain-text call to action; neutral host root; Loomola's name in link previews; a variant that keeps comments on, since a review link wants them and a status update may not. | Small to medium |
 | **Desktop send loop** (batch 3) | The desktop app sends a title and a default brand, copies the link when the upload completes, and notifies when the link is watchable (the `ready` rule from *Shared links always play* is the signal). | Medium |
 | **Honest view tracking** (batch 4) | Browser-generated visitor id; 10 s beacons plus pause, end and tab close; an untracked owner preview; one "pressed play" email naming the recording; view stats over MCP. Today "viewed" cannot tell "never clicked" from "watched and passed". | Medium |
 | **Multi-folder Phase 2 (read flip)** | Cut Loomola over to the new `media_folder_assignments` join table everywhere — list views, search, recent route, desktop picker, dashboard pills. Granola-parity filing in user-visible UI. Spec: [`2026-05-06-multi-folder-assignments-design.md`](docs/superpowers/specs/2026-05-06-multi-folder-assignments-design.md). | ~6 hours focused |

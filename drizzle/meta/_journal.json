@@ -323,6 +323,13 @@
       "when": 1797384440714,
       "tag": "0045_meeting_agendas",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798086812197,
+      "tag": "0046_client_facing",
+      "breakpoints": true
     }
   ]
 }

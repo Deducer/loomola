@@ -76,6 +76,9 @@ export type ViewerShellProps = {
    *  sticky, viewport-height column beside the player (share page).
    *  Below xl, and for "stacked", they sit under the chapters. */
   layout?: "stacked" | "split";
+  /** Client-facing page: render the player alone. The caller must also leave
+   *  the withheld data out of the props, which reach the browser regardless. */
+  playerOnly?: boolean;
   /** Version stack: this page's position (null = not stacked), every
    *  version for the compare pickers, and the version shown beside it. */
   versionNumber?: number | null;
@@ -108,6 +111,7 @@ export function ViewerShell({
   stickyPlayer = false,
   showCommentForm = true,
   layout = "stacked",
+  playerOnly = false,
   versionNumber = null,
   versions = [],
   compareWith = null,
@@ -394,6 +398,8 @@ export function ViewerShell({
       {afterPlayer}
     </>
   );
+
+  if (playerOnly) return <div>{playerBlock}</div>;
 
   const tabs = (
     <ContentTabs

@@ -3,7 +3,8 @@
 // shell-only agents and for the one thing MCP can't do on its own: read a
 // local video file and PUT its bytes to R2.
 //
-//   node scripts/loomola.mjs upload <file> [--title T] [--brand NAME|ID] [--version-of REC] [--wait]
+//   node scripts/loomola.mjs upload <file> [--title T] [--brand NAME|ID] [--version-of REC] [--client-facing] [--wait]
+//   node scripts/loomola.mjs client-facing <recording> <on|off>
 //   node scripts/loomola.mjs versions <recording>
 //   node scripts/loomola.mjs review <recording> <approved|needs_changes|none>
 //   node scripts/loomola.mjs brands
@@ -99,6 +100,9 @@ function print(value) {
   process.stdout.write(JSON.stringify(value, null, 2) + "\n");
 }
 
+// On/off flags: they never swallow the next argument, unless it is on or off.
+const SWITCHES = new Set(["client-facing"]);
+
 function parseFlags(argv) {
   const positional = [];
   const flags = {};
@@ -107,7 +111,9 @@ function parseFlags(argv) {
     if (a.startsWith("--")) {
       const key = a.slice(2);
       const next = argv[i + 1];
-      if (next === undefined || next.startsWith("--")) flags[key] = true;
+      if (SWITCHES.has(key)) {
+        flags[key] = next === "on" || next === "off" ? argv[++i] === "on" : true;
+      } else if (next === undefined || next.startsWith("--")) flags[key] = true;
       else flags[key] = argv[++i];
     } else positional.push(a);
   }
@@ -199,11 +205,18 @@ async function upload(file, flags) {
     ...(typeof flags.title === "string" ? { title: flags.title } : {}),
     ...(typeof flags.brand === "string" ? { brand: flags.brand } : {}),
     ...(typeof flags["version-of"] === "string" ? { versionOf: flags["version-of"] } : {}),
+    ...("client-facing" in flags ? { clientFacing: flags["client-facing"] } : {}),
   });
+  if (flags["client-facing"] && begin.clientFacing !== true) {
+    // An older server ignores the setting; don't hand back a full page's link.
+    await call("loomola_trash_recording", { recording: begin.recordingId }).catch(() => {});
+    fail("this server does not support --client-facing yet; nothing was uploaded");
+  }
   process.stderr.write(
     `uploading ${basename(path)} (${(size / 1e6).toFixed(1)} MB, ${duration.toFixed(1)} s) as ${begin.slug}` +
       (begin.brand ? ` under brand "${begin.brand.name}"` : "") +
       (begin.version ? ` as version ${begin.version.number}` : "") +
+      (begin.clientFacing ? ", client-facing" : "") +
       ` in ${begin.partCount} part(s)\n`
   );
 
@@ -239,7 +252,7 @@ async function upload(file, flags) {
     ...(fps ? { fps } : {}),
     parts: etags,
   });
-  const result = { ...done, brand: begin.brand, version: begin.version ?? null };
+  const result = { ...done, brand: begin.brand, version: begin.version ?? null, clientFacing: begin.clientFacing ?? false };
   if (flags.wait) result.final = await waitForReady(begin.recordingId);
   print(result);
 }
@@ -272,7 +285,7 @@ switch (command) {
     break;
   }
   case "upload":
-    need(1, "upload <file> [--title T] [--brand NAME|ID] [--version-of REC] [--wait]");
+    need(1, "upload <file> [--title T] [--brand NAME|ID] [--version-of REC] [--client-facing] [--wait]");
     await upload(positional[0], flags);
     break;
   case "brands":
@@ -323,6 +336,12 @@ switch (command) {
     print(await call("loomola_set_review_status", { recording: positional[0], status }));
     break;
   }
+  case "client-facing": {
+    need(2, "client-facing <recording> <on|off>");
+    if (!["on", "off"].includes(positional[1])) fail("usage: loomola client-facing <recording> <on|off>");
+    print(await call("loomola_set_client_facing", { recording: positional[0], clientFacing: positional[1] === "on" }));
+    break;
+  }
   case "versions":
     need(1, "versions <recording>");
     print(await call("loomola_list_versions", { recording: positional[0] }));
@@ -346,7 +365,7 @@ switch (command) {
     break;
   default:
     process.stderr.write(
-      "usage: node scripts/loomola.mjs <agenda|upload|versions|review|brands|set-brand|status|get|comments|comment|resolve|delete-comment|trash|tools|call> ...\n"
+      "usage: node scripts/loomola.mjs <agenda|upload|versions|review|client-facing|brands|set-brand|status|get|comments|comment|resolve|delete-comment|trash|tools|call> ...\n"
     );
     process.exit(2);
 }

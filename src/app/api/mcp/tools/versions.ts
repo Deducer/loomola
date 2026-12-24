@@ -4,6 +4,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { mediaObjects } from "@/db/schema";
 import { listStackForOwner, setStackOrder } from "@/db/queries/versions";
+import { updateRecordingClientFacing } from "@/db/queries/recordings";
 import { REVIEW_STATUSES } from "@/lib/review/review-status";
 import { mediaShareUrl } from "@/lib/recordings/queries";
 import { getMcpOwnerId } from "./owner";
@@ -77,6 +78,34 @@ export function registerVersionTools(server: McpServer): void {
         .returning({ id: mediaObjects.id });
       if (updated.length === 0) return errorContent("not_found", `No video matches "${input.recording}".`);
       return jsonContent({ ok: true, recordingId: media.id, slug: media.slug, reviewStatus: input.status });
+    }
+  );
+
+  server.registerTool(
+    "loomola_set_client_facing",
+    {
+      title: "Turn a video's client-facing page on or off",
+      description:
+        "With clientFacing=true, visitors to the share link see only the title and the player: no AI summary, action items, chapters, transcript, comments or date, and link previews use the recording's own title. The owner still sees everything. false brings the full page back. Applies to this one recording, not its other versions. `recording` takes an id, slug or share URL. New uploads can set it with loomola_upload_begin { clientFacing }.",
+      inputSchema: z.object({
+        recording: z.string().min(3),
+        clientFacing: z.boolean(),
+      }),
+    },
+    async (input) => {
+      const ownerId = await getMcpOwnerId();
+      const media = await findOwnedMedia(ownerId, input.recording);
+      const { clientFacing } = input;
+      if (!media || !(await updateRecordingClientFacing({ id: media.id, ownerId, clientFacing }))) {
+        return errorContent("not_found", `No video matches "${input.recording}".`);
+      }
+      return jsonContent({
+        ok: true,
+        recordingId: media.id,
+        slug: media.slug,
+        clientFacing,
+        shareUrl: mediaShareUrl(media),
+      });
     }
   );
 

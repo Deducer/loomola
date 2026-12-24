@@ -334,6 +334,7 @@ For the tag and CHANGELOG convention, see [`docs/releasing.md`](docs/releasing.m
 - **Stage 24**: recording polish. Live mic badge and a "Test mic" check before recording, pause/restart on the video HUD, an always-visible Record video button, a "No speech" tag for silent recordings, and a share page with the transcript beside the player on wide screens.
 - **Stage 25**: Frame.io-style review. Pins and pen/arrow/box drawings on the paused frame, range comments, replies, resolve with an All/Open/Resolved filter, frame-accurate timecodes with frame stepping, version stacks with a version switcher and side-by-side compare of two drafts, owner-set review status (Approved / Needs changes), and comment export as Final Cut Pro markers. The desktop app gained ready notifications and a daily auto-update.
 - **Shared links always play (Dec 2026)**: a video is "ready" only once its playable copy exists, that copy is capped at 1080p with a bitrate ceiling, a lost transcode is re-queued automatically, and the share page shows a poster and a plain "almost ready" state to early visitors.
+- **Client-facing page (Dec 2026)**: a per-recording switch, off by default, that gives visitors only the title and the player, with no AI output, transcript, comments or date.
 - **Migration tools**: Granola to Loomola CLI (`migrate/`) using the official Granola Business API. Imports notes, transcripts, summaries, attendees, folders, speaker attribution. Loom import is the next major build.
 
 See [`ROADMAP.md`](ROADMAP.md) for the full status table.

@@ -16,7 +16,7 @@ export function registerStatusTools(server: McpServer): void {
     {
       title: "Recording processing status",
       description:
-        "Processing status of one recording: overall status, which pipeline steps are done (playback transcode, thumbnail, scrub previews, transcript, AI title/summary), its brand, comment count and share URL. `recording` takes an id, slug or share URL. For the transcript text itself use loomola_get_media.",
+        "Processing status of one recording: overall status, which pipeline steps are done (playback transcode, thumbnail, scrub previews, transcript, AI title/summary), its brand, comment count, share URL and whether visitors get the clean client-facing page (`clientFacing`). `recording` takes an id, slug or share URL. For the transcript text itself use loomola_get_media.",
       inputSchema: z.object({ recording: z.string().min(3) }),
     },
     async (input) => {
@@ -67,6 +67,7 @@ export function registerStatusTools(server: McpServer): void {
         durationSeconds: media.durationSeconds == null ? null : Number(media.durationSeconds),
         brand: brand ?? null,
         passwordProtected: Boolean(media.passwordHash),
+        clientFacing: media.clientFacing,
         commentCount: commentCount?.n ?? 0,
         shareUrl: mediaShareUrl(media),
       });

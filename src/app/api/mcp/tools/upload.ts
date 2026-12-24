@@ -58,13 +58,14 @@ export function registerUploadTools(server: McpServer): void {
     {
       title: "Begin a video upload",
       description:
-        "Step 1 of uploading a finished video file (mp4/mov/webm) as a Loomola recording. Creates the recording (optionally titled and branded) and returns presigned R2 PUT URLs, one per part of `partSize` bytes. PUT each byte range to its URL, keep each response's ETag header, then call loomola_upload_complete. Pass `versionOf` (id, slug or share URL of any version) to add the upload as the next version of that recording's stack: it inherits the brand, folder and password, and without a `title` it is titled '<base title> vN'. Shell agents: `loomola upload <file> --brand <name> [--version-of <slug>]` does all three steps.",
+        "Step 1 of uploading a finished video file (mp4/mov/webm) as a Loomola recording. Creates the recording (optionally titled and branded) and returns presigned R2 PUT URLs, one per part of `partSize` bytes. PUT each byte range to its URL, keep each response's ETag header, then call loomola_upload_complete. Pass `versionOf` (id, slug or share URL of any version) to add the upload as the next version of that recording's stack: it inherits the brand, folder, password and client-facing setting, and without a `title` it is titled '<base title> vN'. Pass `clientFacing: true` for a link going to a client or prospect: visitors then see only the title and the player (no AI summary, action items, chapters, transcript, comments or date), so give it a real `title`. Shell agents: `loomola upload <file> --brand <name> [--version-of <slug>] [--client-facing]` does all three steps.",
       inputSchema: z.object({
         filename: z.string().min(1),
         sizeBytes: z.number().int().positive().max(MAX_BYTES),
         title: z.string().max(300).optional(),
         brand: z.string().min(1).optional(),
         versionOf: z.string().min(3).optional(),
+        clientFacing: z.boolean().optional(),
       }),
     },
     async (input) => {
@@ -90,6 +91,8 @@ export function registerUploadTools(server: McpServer): void {
         return errorContent("not_found", `No video matches versionOf "${input.versionOf}".`);
       }
 
+      const clientFacing = input.clientFacing ?? base?.clientFacing ?? false;
+
       const slug = generateSlug();
       const key = keyForTrack(slug, "composite", mimeType);
       const uploadId = await createMultipartUpload(key, mimeType);
@@ -103,6 +106,7 @@ export function registerUploadTools(server: McpServer): void {
           title: input.title?.trim() || fallbackTitle || null,
           status: "uploading",
           brandProfileId: brand?.id ?? base?.brandProfileId ?? null,
+          clientFacing,
           uploadMetadata: { composite: { uploadId, key } },
         })
         .returning({ id: mediaObjects.id });
@@ -144,6 +148,7 @@ export function registerUploadTools(server: McpServer): void {
         slug,
         brand,
         version,
+        clientFacing,
         shareUrl: mediaShareUrl({ type: "video", slug }),
         partSize,
         partCount,

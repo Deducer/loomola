@@ -258,6 +258,7 @@ export default async function EditRecordingPage({
               <SettingsSection
                 recordingId={rec.id}
                 hasPassword={!!rec.passwordHash}
+                clientFacing={rec.type === "video" ? rec.clientFacing : null}
                 brandProfileId={rec.brand?.id ?? null}
                 brandOptions={brandOptions.map((brand) => ({
                   id: brand.id,

@@ -6,6 +6,7 @@ import {
   listCommentsForRecording,
 } from "@/db/queries/comments";
 import { isUnlockedForStack } from "@/lib/viewer/stack-unlock";
+import { isCleanFor } from "@/lib/viewer/client-facing";
 import { hashVisitor } from "@/lib/viewer/visitor-id";
 import { checkAndBump } from "@/lib/comments/rate-limit";
 import { sendEmail } from "@/lib/mail/mailgun";
@@ -19,11 +20,14 @@ import { isEmptyAnnotation } from "@/lib/review/annotation";
 
 type Ref = NonNullable<Awaited<ReturnType<typeof getRecordingRefBySlug>>>;
 
-async function canView(slug: string, rec: Ref): Promise<boolean> {
-  if (!rec.passwordHash) return true;
+/** Why this visitor may not read or post comments here, or null. The lock
+ *  comes first, so a locked page says nothing about its settings. */
+async function refusal(slug: string, rec: Ref): Promise<"locked" | "not_available" | null> {
+  if (!rec.passwordHash && !rec.clientFacing) return null;
   const user = await getOptionalAuthUser();
-  if (user && user.id === rec.ownerId) return true;
-  return isUnlockedForStack(slug, rec);
+  if (user && user.id === rec.ownerId) return null;
+  if (!(await isUnlockedForStack(slug, rec))) return "locked";
+  return isCleanFor(rec, user) ? "not_available" : null;
 }
 
 /** Public list: top-level comments by time, each with its replies nested.
@@ -35,9 +39,8 @@ export async function GET(
   const { slug } = await params;
   const rec = await getRecordingRefBySlug(slug);
   if (!rec) return NextResponse.json({ error: "not_found" }, { status: 404 });
-  if (!(await canView(slug, rec))) {
-    return NextResponse.json({ error: "locked" }, { status: 403 });
-  }
+  const refused = await refusal(slug, rec);
+  if (refused) return NextResponse.json({ error: refused }, { status: 403 });
   const rows = await listCommentsForRecording(rec.id);
   const threads = buildThreads(rows.map(toReviewComment));
   return NextResponse.json({ comments: threads });
@@ -60,10 +63,9 @@ export async function POST(
   }
 
   // Password-locked recordings require a valid unlock cookie (or the
-  // owner's session) to comment.
-  if (!(await canView(slug, rec))) {
-    return NextResponse.json({ error: "locked" }, { status: 403 });
-  }
+  // owner's session) to comment. Client-facing ones take the owner's only.
+  const refused = await refusal(slug, rec);
+  if (refused) return NextResponse.json({ error: refused }, { status: 403 });
 
   // A reply must hang off a top-level comment on this same recording, and
   // shows at its parent's time.
