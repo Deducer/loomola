@@ -584,7 +584,7 @@ Plane PERS-502. First of four batches from the December review of Loomola for cl
 
 **Where the other three batches stand:** decided 2026-12-19 that Upwork proposal links go out on real Loom for now, and Loomola is for client updates after hire and Frame.io-style review. The three batches below were scoped for proposals and need re-scoping for that use before any is built; they are in *Open follow-ups*.
 
-## Client-facing page, first slice (🔨 built 2026-12-23 on `claude/client-facing-mode`, not deployed)
+## Client-facing page, first slice (✅ live since 2026-12-23)
 
 A deliberately small part of *Client-facing mode per recording* below: a per-recording switch, off by default, after which visitors get the title and the player only. Details for agents: CLAUDE.md, *Client-facing page*.
 

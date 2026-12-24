@@ -380,7 +380,7 @@ Why: `ready` used to arrive when the AI outputs and thumbnail existed, usually b
 - **Share page.** The `<video>` gets the stored thumbnail as its poster until a frame has been shown (Plyr's own poster layer is hidden: it returns at 0:00; none in compare, or when a trim starts after 1 s). A visitor waiting sees "This video is almost ready", never status words (`waitingNoticeFor`); the owner sees the real state. Status polls run for 200 minutes.
 - **Checked on the server at ship (2026-12-19):** a 20 s, 3456×2234, 30 Mbps upload reached `ready` with `playback.mp4` at 1670×1080, High level 4.0, about 1.8 Mbps, keyframes every 4 s, moov first. Signed out, the link showed "This video is almost ready" while it processed (`refresh-url` 409, generic preview image), then the poster, then played `playback.mp4` with the poster gone. A real 76 s upload minutes later also reached `ready` on `playback.mp4` at its own 1344×756 (never upscaled), and the first watchdog run on the new build recorded no failure. **Still not checked:** a real desktop recording, a phone, a long transcode that outlasts the AI step, and the watchdog's re-queue on a real lost transcode (unit tests and `tests/integration/watchdog-db.test.ts` against a local Postgres only; that test is not in CI).
 
-## Client-facing page (🔨 built 2026-12-23 on `claude/client-facing-mode`, not deployed) — read before adding anything to the share page or `/api/v/`
+## Client-facing page (✅ live since 2026-12-23) — read before adding anything to the share page or `/api/v/`
 
 `media_objects.client_facing` (migration `0046_client_facing.sql`, default false). When true, a visitor who is not the owner gets the title, the brand frame and the player, nothing else.
 
