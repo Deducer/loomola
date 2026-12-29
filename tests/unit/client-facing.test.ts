@@ -159,11 +159,20 @@ describe("share page of a client-facing recording", () => {
   it("leaves an ordinary recording as it was", async () => {
     vi.mocked(getRecordingBySlug).mockResolvedValue(rec({ clientFacing: false }));
     const html = await page();
-    for (const s of ["summary", "chapter", "action item", "transcript", "comment", "version 1"]) {
+    for (const s of ["summary", "chapter", "transcript", "comment", "version 1"]) {
       expect(html).toContain(`SECRET ${s}`);
     }
     expect(html).toContain("3 days ago");
     expect(html).not.toContain("Client-facing:");
+  });
+
+  it("never sends action items to a visitor, only to the owner", async () => {
+    vi.mocked(getRecordingBySlug).mockResolvedValue(rec({ clientFacing: false }));
+    expect(await page()).not.toContain("SECRET action item");
+    vi.mocked(getOptionalAuthUser).mockResolvedValue(stranger);
+    expect(await page()).not.toContain("SECRET action item");
+    vi.mocked(getOptionalAuthUser).mockResolvedValue(owner);
+    expect(await page()).toContain("SECRET action item");
   });
 
   it("withholds its comments when an ordinary version is compared with it", async () => {

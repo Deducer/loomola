@@ -356,7 +356,7 @@ export default async function SharePage({
             playerOnly={clean}
             summary={clean ? null : rec.aiSummary}
             chapters={clean ? [] : (rec.aiChapters ?? [])}
-            actionItems={clean ? [] : (rec.aiActionItems ?? [])}
+            actionItems={isOwner ? (rec.aiActionItems ?? []) : []}
             words={words}
             fullText={transcript?.fullText ?? ""}
             transcriptPlaceholder={transcriptPlaceholder}
