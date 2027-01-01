@@ -15,6 +15,14 @@ Two products in one self-hosted codebase, gated by a single env flag (`ENABLE_GR
 
 Both surfaces use the same Postgres / R2 / Deepgram / Claude pipeline. Same `media_objects` table with a `type` column, so adding a third product (something like MacWhisper, say) reuses everything.
 
+### Trim a video
+
+Open the recording’s edit page and choose **Trim video**. Drag either handle while watching the preview. Scrub the filmstrip to check the section you’re keeping. With a handle focused, use the arrow keys for small adjustments or Shift + arrow to move one second.
+
+Choose **Preview** to play from the current position to the end of the selection. **Save trim** updates shared playback. To undo it, choose **Edit trim → Reset → Remove trim**. Cancel discards any unsaved changes.
+
+Trimming is reversible. Full-length source files, transcripts and other generated content remain intact. To remove sensitive material, edit the source before uploading.
+
 ## Why this vs. the alternatives
 
 | | Loom | Granola | [Cap](https://github.com/CapSoftware/Cap) | **Loomola** |
