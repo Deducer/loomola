@@ -108,6 +108,9 @@ export const folders = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     ownerId: uuid("owner_id").notNull(),
     parentId: uuid("parent_id"),
+    defaultBrandProfileId: uuid("default_brand_profile_id").references(() => brandProfiles.id, {
+      onDelete: "set null",
+    }),
     name: text("name").notNull(),
     // See media_objects.importSource above. Full unique index
     // folders_import_source_unique (migration 0033; the 0022 partial index

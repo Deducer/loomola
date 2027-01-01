@@ -312,6 +312,14 @@ troubleshooting table — see [`docs/self-hosting.md`](docs/self-hosting.md).
 | Desktop app talks to Ian's prod | `LOOM_API_BASE_URL` left at default | Set `LOOM_API_BASE_URL` or `LOOM_DESKTOP_API_BASE_URL` before installing |
 | Extension pill says not detected | Extension not pointed at your instance | Right-click extension icon → Options → enter your app origin and save |
 
+### Default brand for a folder
+
+After migration `0047`, open a folder in **Recordings → Folder settings**. Pick a **Default brand** and save. Choose **No default** to clear it. Only the folder owner can select a brand they own.
+
+An unbranded video gets the brand when you file it from the desktop or web, or pass `folderId` to `loomola_upload_begin`. An explicit or inherited brand wins. Filing in more folders or removing the video keeps its brand. Changing a default leaves existing videos alone. Deleting a brand clears its folder defaults.
+
+Meeting notes and per-video client-facing settings are independent. Check the sharing options before sending a link.
+
 ## Releases
 
 GitHub Releases are created automatically on every `v*` tag push. Each release includes:

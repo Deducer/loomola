@@ -1,3 +1,4 @@
+import { FolderBrandSettings } from "@/components/dashboard/folder-brand-settings";
 import { MeetingAgendas } from "@/components/notes/meeting-agenda";
 import Link from "next/link";
 import { FileText, Plus, Search, Video } from "lucide-react";
@@ -184,6 +185,15 @@ export default async function HomePage({
               <h1 className="mt-1 text-2xl font-semibold tracking-tight text-text">
                 {title}
               </h1>
+              {currentFolder && activeTab === "recordings" && (
+                <FolderBrandSettings
+                  key={currentFolder.id}
+                  folderId={currentFolder.id}
+                  folderName={currentFolder.name}
+                  defaultId={currentFolder.defaultBrandProfileId}
+                  brands={brands.map(({ id, name }) => ({ id, name }))}
+                />
+              )}
               <p className="mt-1 text-sm text-text-muted">
                 {mediaItems.length === 0
                   ? query

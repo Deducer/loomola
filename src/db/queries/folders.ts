@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { folders, mediaFolderAssignments, mediaObjects } from "@/db/schema";
-import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 
 export type Folder = typeof folders.$inferSelect;
 
@@ -51,6 +51,7 @@ export async function getFolderOwned(
 export async function createFolder(params: {
   ownerId: string;
   name: string;
+  defaultBrandProfileId?: string | null;
   parentId: string | null;
 }): Promise<Folder> {
   const [row] = await db
@@ -58,6 +59,7 @@ export async function createFolder(params: {
     .values({
       ownerId: params.ownerId,
       name: params.name,
+      defaultBrandProfileId: params.defaultBrandProfileId,
       parentId: params.parentId,
     })
     .returning();
@@ -68,17 +70,22 @@ export async function updateFolder(params: {
   id: string;
   ownerId: string;
   name?: string;
+  defaultBrandProfileId?: string | null;
   parentId?: string | null;
   isFavorite?: boolean;
   icon?: string | null;
 }): Promise<boolean> {
   const set: Partial<{
     name: string;
+    defaultBrandProfileId: string | null;
     parentId: string | null;
     isFavorite: boolean;
     icon: string | null;
     updatedAt: Date;
   }> = {};
+  if (params.defaultBrandProfileId !== undefined) {
+    set.defaultBrandProfileId = params.defaultBrandProfileId;
+  }
   if (params.name !== undefined) set.name = params.name;
   if (params.parentId !== undefined) set.parentId = params.parentId;
   if (params.isFavorite !== undefined) set.isFavorite = params.isFavorite;
@@ -118,39 +125,41 @@ export async function moveRecordingToFolder(params: {
   ownerId: string;
   folderId: string | null;
 }): Promise<boolean> {
-  const result = await db
-    .update(mediaObjects)
-    .set({ folderId: params.folderId })
-    .where(
-      and(
-        eq(mediaObjects.id, params.recordingId),
-        eq(mediaObjects.ownerId, params.ownerId)
+  return db.transaction(async (tx) => {
+    const result = await tx
+      .update(mediaObjects)
+      .set({ folderId: params.folderId })
+      .where(
+        and(
+          eq(mediaObjects.id, params.recordingId),
+          eq(mediaObjects.ownerId, params.ownerId)
+        )
       )
-    )
-    .returning({ id: mediaObjects.id });
-  if (result.length === 0) return false;
+      .returning({ id: mediaObjects.id });
+    if (result.length === 0) return false;
 
-  // Mirror to the join table. "Move" semantics → wipe existing
-  // assignments, optionally insert the new single one.
-  await db
-    .delete(mediaFolderAssignments)
-    .where(
-      and(
-        eq(mediaFolderAssignments.mediaObjectId, params.recordingId),
-        eq(mediaFolderAssignments.ownerId, params.ownerId)
-      )
-    );
-  if (params.folderId !== null) {
-    await db
-      .insert(mediaFolderAssignments)
-      .values({
-        mediaObjectId: params.recordingId,
-        folderId: params.folderId,
-        ownerId: params.ownerId,
-      })
-      .onConflictDoNothing();
-  }
-  return true;
+    // Keep an existing target membership so a retry cannot reapply a new default.
+    await tx
+      .delete(mediaFolderAssignments)
+      .where(
+        and(
+          eq(mediaFolderAssignments.mediaObjectId, params.recordingId),
+          eq(mediaFolderAssignments.ownerId, params.ownerId),
+          params.folderId ? ne(mediaFolderAssignments.folderId, params.folderId) : undefined
+        )
+      );
+    if (params.folderId !== null) {
+      await tx
+        .insert(mediaFolderAssignments)
+        .values({
+          mediaObjectId: params.recordingId,
+          folderId: params.folderId,
+          ownerId: params.ownerId,
+        })
+        .onConflictDoNothing();
+    }
+    return true;
+  });
 }
 
 /**
@@ -234,6 +243,7 @@ export async function listFoldersForRecording(params: {
       ownerId: folders.ownerId,
       parentId: folders.parentId,
       name: folders.name,
+      defaultBrandProfileId: folders.defaultBrandProfileId,
       importSource: folders.importSource,
       importSourceId: folders.importSourceId,
       isFavorite: folders.isFavorite,
@@ -272,6 +282,7 @@ export async function listFolderAssignmentsForRecordings(params: {
         ownerId: folders.ownerId,
         parentId: folders.parentId,
         name: folders.name,
+        defaultBrandProfileId: folders.defaultBrandProfileId,
         importSource: folders.importSource,
         importSourceId: folders.importSourceId,
         isFavorite: folders.isFavorite,

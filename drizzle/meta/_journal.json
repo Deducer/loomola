@@ -330,6 +330,13 @@
       "when": 1798086812197,
       "tag": "0046_client_facing",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798833600000,
+      "tag": "0047_folder_default_brand",
+      "breakpoints": true
     }
   ]
 }
