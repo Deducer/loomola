@@ -1,3 +1,4 @@
+import { validFolderBrand } from "@/lib/folders/default-brand";
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/require-auth";
 import {
@@ -20,6 +21,7 @@ export async function GET(request: Request) {
       parentId: f.parentId,
       isFavorite: f.isFavorite,
       icon: f.icon,
+      defaultBrandProfileId: f.defaultBrandProfileId,
       recordingCount: counts.get(f.id) ?? 0,
     })),
   });
@@ -29,6 +31,7 @@ export async function POST(request: Request) {
   const user = await requireAuth(request);
   const body = (await request.json().catch(() => ({}))) as {
     name?: string;
+    defaultBrandProfileId?: string | null;
     parentId?: string | null;
   };
   const name = (body.name ?? "").trim();
@@ -44,9 +47,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "parent_not_found" }, { status: 404 });
     }
   }
+  if (!(await validFolderBrand(body.defaultBrandProfileId, user.id))) {
+    return NextResponse.json({ error: "brand_not_found" }, { status: 404 });
+  }
   try {
     const folder = await createFolder({
       ownerId: user.id,
+      defaultBrandProfileId: body.defaultBrandProfileId,
       name,
       parentId: body.parentId ?? null,
     });
@@ -54,6 +61,9 @@ export async function POST(request: Request) {
   } catch (e) {
     if ((e as { code?: string }).code === "23505") {
       return NextResponse.json({ error: "name_in_use" }, { status: 409 });
+    }
+    if ((e as { cause?: { code?: string } }).cause?.code === "23503") {
+      return NextResponse.json({ error: "folder_reference_unavailable" }, { status: 409 });
     }
     throw e;
   }

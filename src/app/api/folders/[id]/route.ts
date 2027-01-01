@@ -1,3 +1,4 @@
+import { validFolderBrand } from "@/lib/folders/default-brand";
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/require-auth";
 import {
@@ -16,6 +17,7 @@ export async function PATCH(
   const { id } = await params;
   const body = (await request.json().catch(() => ({}))) as {
     name?: string;
+    defaultBrandProfileId?: string | null;
     parentId?: string | null;
     isFavorite?: boolean;
     icon?: string | null;
@@ -64,10 +66,14 @@ export async function PATCH(
         ? null
         : String(body.icon).trim().slice(0, 8) || null;
 
+  if (!(await validFolderBrand(body.defaultBrandProfileId, user.id))) {
+    return NextResponse.json({ error: "brand_not_found" }, { status: 404 });
+  }
   try {
     const ok = await updateFolder({
       id,
       ownerId: user.id,
+      defaultBrandProfileId: body.defaultBrandProfileId,
       name,
       parentId: body.parentId,
       isFavorite: body.isFavorite,
@@ -80,6 +86,9 @@ export async function PATCH(
   } catch (e) {
     if ((e as { code?: string }).code === "23505") {
       return NextResponse.json({ error: "name_in_use" }, { status: 409 });
+    }
+    if ((e as { cause?: { code?: string } }).cause?.code === "23503") {
+      return NextResponse.json({ error: "folder_reference_unavailable" }, { status: 409 });
     }
     throw e;
   }

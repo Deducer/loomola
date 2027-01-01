@@ -10,7 +10,7 @@ import {
   createMultipartUpload,
   presignUploadPart,
 } from "@/lib/r2/multipart";
-import { moveRecordingToFolder } from "@/db/queries/folders";
+import { getFolderOwned, moveRecordingToFolder } from "@/db/queries/folders";
 import { keyForTrack } from "@/lib/recording/upload-keys";
 import {
   enqueuePlaybackTranscode,
@@ -64,6 +64,9 @@ export function registerUploadTools(server: McpServer): void {
         sizeBytes: z.number().int().positive().max(MAX_BYTES),
         title: z.string().max(300).optional(),
         brand: z.string().min(1).optional(),
+        folderId: z.string().uuid().optional().describe(
+          "Destination folder. Its default brand applies only if no explicit or inherited brand is set."
+        ),
         versionOf: z.string().min(3).optional(),
         clientFacing: z.boolean().optional(),
       }),
@@ -91,6 +94,10 @@ export function registerUploadTools(server: McpServer): void {
         return errorContent("not_found", `No video matches versionOf "${input.versionOf}".`);
       }
 
+      const folderId = input.folderId ?? base?.folderId;
+      if (folderId && !(await getFolderOwned(folderId, ownerId))) {
+        return errorContent("folder_not_found", "Folder unavailable.");
+      }
       const clientFacing = input.clientFacing ?? base?.clientFacing ?? false;
 
       const slug = generateSlug();
@@ -120,11 +127,6 @@ export function registerUploadTools(server: McpServer): void {
           await db.delete(mediaObjects).where(eq(mediaObjects.id, row.id));
           return errorContent("version_failed", `Could not add to the stack: ${added.error}.`);
         }
-        // Same folder as the stack, through the helper that also writes
-        // media_folder_assignments.
-        if (base.folderId) {
-          await moveRecordingToFolder({ recordingId: row.id, ownerId, folderId: base.folderId });
-        }
         version = { number: added.number, groupId: added.groupId };
         if (!input.title?.trim()) {
           const stem = baseTitle(base.title) || fallbackTitle || "Untitled";
@@ -132,6 +134,17 @@ export function registerUploadTools(server: McpServer): void {
             .update(mediaObjects)
             .set({ title: `${stem} v${added.number}` })
             .where(eq(mediaObjects.id, row.id));
+        }
+      }
+
+      if (folderId) {
+        await moveRecordingToFolder({ recordingId: row.id, ownerId, folderId });
+      }
+      if (!brand && (folderId || base?.brandProfileId)) {
+        const assigned = await findOwnedMedia(ownerId, row.id);
+        if (assigned?.brandProfileId) {
+          const pick = await resolveBrand(ownerId, assigned.brandProfileId);
+          if (pick.ok) brand = pick.brand;
         }
       }
 
