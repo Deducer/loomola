@@ -8,6 +8,7 @@ import SwiftUI
 struct HeroCaptureSection: View {
     @ObservedObject var viewModel: RecorderViewModel
     @Binding var captureMode: CaptureMode
+    @AppStorage(VideoCameraPreference.key) private var cameraEnabled = true
     @StateObject private var micCheck = MicCheckController()
 
     var body: some View {
@@ -148,7 +149,17 @@ struct HeroCaptureSection: View {
             HStack(spacing: DSSpacing.lg) {
                 readinessStatus
                 microphonePicker
-                cameraPicker
+                Toggle("Camera", isOn: $cameraEnabled)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .font(DSFont.Body.sm())
+                    .disabled(viewModel.isStartingRecording || viewModel.activeRecordingKind != nil)
+                    .help("Remember whether to include the camera in video recordings")
+                    .onChange(of: cameraEnabled) { _, _ in
+                        NotificationCenter.default.post(name: VideoCameraPreference.changed, object: nil)
+                        viewModel.refreshRecorderReadiness()
+                    }
+                if cameraEnabled { cameraPicker }
             }
         case .audio:
             HStack(spacing: DSSpacing.lg) {
@@ -181,7 +192,7 @@ struct HeroCaptureSection: View {
 
     private var cameraPicker: some View {
         FieldPicker(
-            label: "Camera",
+            label: "Device",
             placeholder: "System default",
             icon: "camera",
             options: viewModel.captureSources.cameras.map {

@@ -77,6 +77,23 @@ final class RecorderReadinessTests: XCTestCase {
         XCTAssertEqual(snapshot.state, .checking)
     }
 
+    func testScreenOnlyDoesNotRequireCameraPermissionOrSelectedCamera() {
+        let video = input(mode: .video, permissionStatus: PermissionStatus(
+            camera: .denied, microphone: .granted, screenRecording: .granted, accessibility: .denied
+        ), selectedCameraDeviceID: "unplugged")
+        XCTAssertTrue(RecorderReadinessEvaluator.evaluate(video, cameraEnabled: false).issues.isEmpty)
+        XCTAssertFalse(RecorderReadinessEvaluator.evaluate(video, cameraEnabled: true).canStart)
+    }
+
+    func testCameraDefaultsOnAndRemembersOff() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertTrue(VideoCameraPreference.enabled(in: defaults))
+        defaults.set(false, forKey: VideoCameraPreference.key)
+        XCTAssertFalse(VideoCameraPreference.enabled(in: try XCTUnwrap(UserDefaults(suiteName: suite))))
+    }
+
     private func input(
         mode: RecorderReadinessMode,
         isSignedIn: Bool = true,

@@ -60,6 +60,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         observeAudioRecordingForMenuBar()
         UNUserNotificationCenter.current().delegate = self
         CalendarReminderCoordinator.shared.start()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(cameraPreferenceChanged),
+            name: VideoCameraPreference.changed, object: nil
+        )
         // Refresh menubar item titles when the recording state flips
         // so "Start Recording" ↔ "Stop Recording" tracks reality.
         // Also auto-show the bubble overlay when video recording
@@ -76,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self else { return }
                 self.statusItem?.menu?.update()
                 let isVideoRecording = RecorderCommands.isVideoRecording
-                if isVideoRecording, self.bubbleOverlay.isVisible == false {
+                if isVideoRecording, VideoCameraPreference.enabled(), !self.bubbleOverlay.isVisible {
                     self.bubbleOverlay.showPlaceholder()
                 } else if !isVideoRecording, self.wasVideoRecording {
                     self.bubbleOverlay.hide()
@@ -224,7 +228,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.orderFrontRegardless()
     }
 
+    @objc private func cameraPreferenceChanged() {
+        if !VideoCameraPreference.enabled() { bubbleOverlay.hide() }
+        statusItem?.menu?.update()
+    }
+
     @objc private func toggleBubbleOverlay() {
+        guard VideoCameraPreference.enabled() else { return }
         if bubbleOverlay.isVisible {
             bubbleOverlay.hide()
         } else {
@@ -310,6 +320,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 extension AppDelegate: NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(toggleBubbleOverlay) {
+            guard VideoCameraPreference.enabled() else {
+                menuItem.title = "Camera Off"
+                return false
+            }
             menuItem.title = bubbleOverlay.isVisible
                 ? "Hide Bubble Overlay"
                 : "Show Bubble Overlay"

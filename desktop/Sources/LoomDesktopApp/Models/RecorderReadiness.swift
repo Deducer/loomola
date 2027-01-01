@@ -80,7 +80,7 @@ struct RecorderReadinessInput: Equatable, Sendable {
 }
 
 enum RecorderReadinessEvaluator {
-    static func evaluate(_ input: RecorderReadinessInput) -> RecorderReadinessSnapshot {
+    static func evaluate(_ input: RecorderReadinessInput, cameraEnabled: Bool = VideoCameraPreference.enabled()) -> RecorderReadinessSnapshot {
         if input.isSignedIn &&
             (input.backendStatus == .checking || input.backendStatus == .unknown)
         {
@@ -115,7 +115,7 @@ enum RecorderReadinessEvaluator {
 
         switch input.mode {
         case .video:
-            evaluateVideo(input, issues: &issues)
+            evaluateVideo(input, cameraEnabled: cameraEnabled, issues: &issues)
         case .audio:
             evaluateAudio(input, issues: &issues)
         }
@@ -151,6 +151,7 @@ enum RecorderReadinessEvaluator {
 
     private static func evaluateVideo(
         _ input: RecorderReadinessInput,
+        cameraEnabled: Bool,
         issues: inout [RecorderReadinessIssue]
     ) {
         if !input.supportsScreenCaptureKit {
@@ -169,7 +170,9 @@ enum RecorderReadinessEvaluator {
             ))
         }
 
-        require(\.camera, named: "Camera", id: "camera-permission", issues: &issues)
+        if cameraEnabled {
+            require(\.camera, named: "Camera", id: "camera-permission", issues: &issues)
+        }
         require(\.microphone, named: "Microphone", id: "microphone-permission", issues: &issues)
         require(\.screenRecording, named: "Screen recording", id: "screen-permission", issues: &issues)
 
@@ -181,7 +184,7 @@ enum RecorderReadinessEvaluator {
             ))
         }
 
-        if input.captureSourcesLoaded,
+        if cameraEnabled, input.captureSourcesLoaded,
            let selectedCameraDeviceID = input.selectedCameraDeviceID,
            !input.captureSources.cameras.contains(where: { $0.id == selectedCameraDeviceID })
         {

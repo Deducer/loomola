@@ -30,6 +30,7 @@ final class CameraCaptureCoordinator: NSObject, @unchecked Sendable {
 
     let session: AVCaptureSession
     private let videoOutput: AVCaptureVideoDataOutput
+    private let sessionQueue = DispatchQueue(label: "cloud.dissonance.loom.desktop.camera-session")
     private let sampleQueue = DispatchQueue(
         label: "cloud.dissonance.loom.desktop.camera-samples"
     )
@@ -57,6 +58,7 @@ final class CameraCaptureCoordinator: NSObject, @unchecked Sendable {
     /// the same device is a no-op; calling with a different device
     /// swaps the input.
     func start(deviceID: String?) throws {
+        guard VideoCameraPreference.enabled() else { return }
         let device = try Self.cameraDevice(id: deviceID)
 
         if isStarted, currentInput?.device.uniqueID == device.uniqueID {
@@ -64,7 +66,8 @@ final class CameraCaptureCoordinator: NSObject, @unchecked Sendable {
         }
 
         session.beginConfiguration()
-        defer { session.commitConfiguration() }
+        var configured = false
+        defer { if !configured { session.commitConfiguration() } }
 
         // Swap input if device changed.
         if let existing = currentInput {
@@ -89,14 +92,11 @@ final class CameraCaptureCoordinator: NSObject, @unchecked Sendable {
             session.sessionPreset = .vga640x480
         }
 
-        if !session.isRunning {
-            // commitConfiguration above is implicit on defer; start
-            // outside the begin/commit so AVFoundation has the input
-            // applied first.
-        }
-
+        session.commitConfiguration()
+        configured = true
         if !isStarted {
-            DispatchQueue.global(qos: .userInitiated).async { [session] in
+            sessionQueue.async { [session] in
+                guard VideoCameraPreference.enabled() else { return }
                 session.startRunning()
             }
             isStarted = true
@@ -104,8 +104,10 @@ final class CameraCaptureCoordinator: NSObject, @unchecked Sendable {
     }
 
     func stop() {
-        if session.isRunning {
-            session.stopRunning()
+        // Drain a pending start before clearing frames, even if the user
+        // switches the camera off while the device is still warming up.
+        sessionQueue.sync {
+            if session.isRunning { session.stopRunning() }
         }
         latestLock.lock()
         frameHistory.removeAll()
@@ -119,6 +121,7 @@ final class CameraCaptureCoordinator: NSObject, @unchecked Sendable {
     /// "the bubble preview is gray." Idempotent: if already started
     /// with the requested device, no-op.
     func requestPermissionAndStart(deviceID: String?) {
+        guard VideoCameraPreference.enabled() else { return }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             tryStart(deviceID: deviceID)

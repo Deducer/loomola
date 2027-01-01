@@ -6,6 +6,13 @@ This app is the capture surface for native screen recordings and Granola-style
 audio meeting notes. The web app still owns the broader library, metadata,
 comments, AI features, branding, editing, analytics, and share pages.
 
+## Record without a camera
+
+In video mode, turn **Camera** off beside the microphone before you start.
+The app remembers this on this Mac, including for menu bar recordings. Screen
+and microphone capture still work. Turning the camera back on restores your
+device choice. Meeting notes are unchanged.
+
 ## Install on a new Mac
 
 Two ways in. Use the release download unless you need an unreleased change.
