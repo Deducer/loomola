@@ -123,6 +123,7 @@ export default async function EditRecordingPage({
   ]);
 
   const signedVideoUrl = playbackKey ? await presignGet(playbackKey) : null;
+  const thumbnails = rec.previewSpriteKey ? `/api/v/${rec.slug}/preview-thumbnails.vtt` : null;
   const dropoffBuckets =
     isReady && durationSec != null ? bucketize(maxWatched, durationSec, 10) : [];
   const viewCount = rec.viewCount;
@@ -211,6 +212,7 @@ export default async function EditRecordingPage({
             preview={
               signedVideoUrl ? (
                 <ViewerShell
+                  key={`${rec.id}-${trimStartSec}-${trimEndSec}`}
                   slug={rec.slug}
                   signedVideoUrl={signedVideoUrl}
                   accentColor={playerAccent}
@@ -233,11 +235,7 @@ export default async function EditRecordingPage({
                   trimStartSec={trimStartSec}
                   trimEndSec={trimEndSec}
                   durationSec={durationSec}
-                  previewThumbnailsVttUrl={
-                    rec.previewSpriteKey
-                      ? `/api/v/${rec.slug}/preview-thumbnails.vtt`
-                      : null
-                  }
+                  previewThumbnailsVttUrl={thumbnails}
                   stickyPlayer
                   showCommentForm={false}
                   afterPlayer={
@@ -294,6 +292,10 @@ export default async function EditRecordingPage({
                   Trim
                 </h2>
                 <TrimEditor
+                  key={`${rec.id}-${trimStartSec}-${trimEndSec}`}
+                  videoUrl={rec.type === "video" ? signedVideoUrl : undefined}
+                  thumbnails={thumbnails}
+                  fps={rec.fps != null ? Number(rec.fps) : null}
                   recordingId={rec.id}
                   durationSec={durationSec}
                   initialStart={trimStartSec}

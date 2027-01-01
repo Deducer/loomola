@@ -2,15 +2,11 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { TrimDialog } from "./trim-dialog";
+import { formatTrimTime, type Cut } from "@/lib/viewer/trim-timeline";
 import { Scissors } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { validateTrim, type TrimError } from "@/lib/viewer/trim-validate";
-
-function formatTs(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  const m = Math.floor(s / 60);
-  return `${m}:${(s % 60).toString().padStart(2, "0")}`;
-}
 
 const ERROR_LABELS: Record<TrimError, string> = {
   start_negative: "Start must be >= 0.",
@@ -19,11 +15,17 @@ const ERROR_LABELS: Record<TrimError, string> = {
 };
 
 export function TrimEditor({
+  videoUrl,
+  thumbnails,
+  fps,
   recordingId,
   durationSec,
   initialStart,
   initialEnd,
 }: {
+  videoUrl?: string | null;
+  thumbnails: string | null;
+  fps: number | null;
   recordingId: string;
   durationSec: number | null;
   initialStart: number | null;
@@ -36,10 +38,10 @@ export function TrimEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (durationSec == null || durationSec <= 0) {
+  if (durationSec == null || !Number.isFinite(durationSec) || durationSec <= 0 || videoUrl === null) {
     return (
       <div className="rounded-xl border border-border bg-bg-subtle p-3 text-sm text-text-subtle">
-        Trim unavailable — duration not yet known.
+        Trimming will be available when the recording is ready.
       </div>
     );
   }
@@ -47,55 +49,66 @@ export function TrimEditor({
   const hasTrim = initialStart != null && initialEnd != null;
   const check = validateTrim({ startSec: start, endSec: end, durationSec: dur });
 
-  async function save() {
-    if (!check.ok) {
-      setError(ERROR_LABELS[check.error]);
-      return;
+  async function save(cut: Cut | null) {
+    const clear = !cut || (!!videoUrl && cut.start === 0 && cut.end === dur);
+    if (cut && !clear) {
+      const result = validateTrim({ startSec: cut.start, endSec: cut.end, durationSec: dur });
+      if (!result.ok) {
+        setError(ERROR_LABELS[result.error]);
+        return;
+      }
     }
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/recordings/${recordingId}/trim`, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ startSec: start, endSec: end }),
-      });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        setError(
-          data.error && data.error in ERROR_LABELS
-            ? ERROR_LABELS[data.error as TrimError]
-            : `Save failed (${res.status}).`
-        );
+      const res = await fetch(`/api/recordings/${recordingId}/trim`,
+        clear ? { method: "DELETE" } : {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ startSec: cut.start, endSec: cut.end }),
+        });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: TrimError };
+      if (!res.ok || !data.ok) {
+        setError(data.error && Object.hasOwn(ERROR_LABELS, data.error)
+          ? ERROR_LABELS[data.error] : "Couldn’t save the trim. Try again.");
         return;
       }
       setOpen(false);
+      setStart(clear ? 0 : cut.start);
+      setEnd(clear ? dur : cut.end);
       router.refresh();
+    } catch {
+      setError("Couldn’t connect. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
   }
 
-  async function reset() {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/recordings/${recordingId}/trim`, {
-        method: "DELETE",
-      });
-      if (!res.ok) {
-        setError(`Reset failed (${res.status}).`);
-        return;
-      }
-      setOpen(false);
-      setStart(0);
-      setEnd(dur);
-      router.refresh();
-    } finally {
-      setBusy(false);
-    }
+  if (videoUrl) {
+    return (
+      <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-bg-subtle p-3">
+        <span className="text-xs tabular-nums text-text-muted">
+          {hasTrim ? `${formatTrimTime(start)} – ${formatTrimTime(end)}` : "Full video"}
+        </span>
+        <Button variant="outline" size="sm" onClick={(event) => {
+          event.currentTarget.closest("main")?.querySelector("video")?.pause();
+          setError(null);
+          setOpen(true);
+        }}>
+          <Scissors size={14} /> {hasTrim ? "Edit trim" : "Trim video"}
+        </Button>
+        {open && (
+          <TrimDialog
+            src={videoUrl} thumbnails={thumbnails} fps={fps} duration={dur}
+            initial={{ start, end }} saved={hasTrim} busy={busy} error={error}
+            cancel={() => setOpen(false)} save={save}
+          />
+        )}
+      </div>
+    );
   }
 
+  // Retain the existing time controls for audio.
   return (
     <div className="rounded-xl border border-border bg-bg-subtle p-3 text-sm">
       <div className="flex items-center gap-3">
@@ -103,7 +116,7 @@ export function TrimEditor({
         <span className="text-text-muted">Trim</span>
         <span className={hasTrim ? "text-accent" : "text-text-subtle"}>
           {hasTrim
-            ? `${formatTs(initialStart!)}–${formatTs(initialEnd!)}`
+            ? `${formatTrimTime(initialStart!)}–${formatTrimTime(initialEnd!)}`
             : "off"}
         </span>
         <div className="ml-auto flex items-center gap-2">
@@ -121,7 +134,7 @@ export function TrimEditor({
             <Button
               variant="ghost"
               size="sm"
-              onClick={reset}
+              onClick={() => save(null)}
               disabled={busy}
               className="text-destructive hover:bg-destructive/10"
             >
@@ -133,8 +146,8 @@ export function TrimEditor({
       {open && (
         <div className="mt-3 space-y-3 border-t border-border pt-3">
           <div className="flex items-center justify-between text-xs text-text-muted">
-            <span>Start: {formatTs(start)}</span>
-            <span>End: {formatTs(end)}</span>
+            <span>Start: {formatTrimTime(start)}</span>
+            <span>End: {formatTrimTime(end)}</span>
           </div>
           <input
             type="range"
@@ -170,7 +183,7 @@ export function TrimEditor({
             >
               Cancel
             </Button>
-            <Button size="sm" onClick={save} disabled={busy || !check.ok}>
+            <Button size="sm" onClick={() => save({ start, end })} disabled={busy || !check.ok}>
               {busy ? "Saving…" : "Save"}
             </Button>
           </div>
