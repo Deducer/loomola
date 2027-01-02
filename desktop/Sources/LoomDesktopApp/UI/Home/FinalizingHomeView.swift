@@ -27,7 +27,8 @@ struct FinalizingHomeView: View {
                     .font(DSFont.Body.md())
                     .foregroundStyle(DSColor.Text.secondary)
                     .multilineTextAlignment(.center)
-                    .lineLimit(2)
+                    .lineLimit(3)
+                    .frame(maxWidth: 440)
             }
 
             Spacer()
@@ -45,7 +46,8 @@ struct FinalizingHomeView: View {
                 ProgressView(value: progress)
                     .progressViewStyle(.linear)
                     .tint(DSColor.Accent.primary)
-                    .frame(width: 240)
+                    .frame(maxWidth: 360)
+                    .accessibilityLabel(headline)
                 Text("\(Int(progress * 100))%")
                     .font(DSFont.Mono.body())
                     .foregroundStyle(DSColor.Text.tertiary)
@@ -54,6 +56,10 @@ struct FinalizingHomeView: View {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 36, weight: .semibold))
                 .foregroundStyle(DSColor.State.success)
+        case .failed:
+            Image(systemName: "exclamationmark.circle")
+                .font(.system(size: 36))
+                .foregroundStyle(DSColor.State.danger)
         default:
             ProgressView()
                 .controlSize(.large)
@@ -96,7 +102,7 @@ struct FinalizingHomeView: View {
         case .finalizing:
             switch recordingKind {
             case .some(.audio): return "Preparing your audio note for upload."
-            case .some(.video): return "Stitching audio, video, and bubble into the final file."
+            case .some(.video): return "Preparing the picture and sound for upload."
             case nil: return "Preparing your recording for upload."
             }
         case .uploading:
@@ -104,12 +110,12 @@ struct FinalizingHomeView: View {
                 return "\(viewModel.statusMessage) \(longUploadSuffix)"
             }
             return "Sending to your library. \(longUploadSuffix)"
-        case .complete(let slug):
+        case .complete:
             switch recordingKind {
             case .some(.audio):
                 return "Saved as an audio note. Transcript and AI notes continue in the background."
             case .some(.video):
-                return "Saved at /v/\(slug). Transcript and AI notes continue in the background."
+                return "Saved to Recordings. Wait for Ready before sharing the link."
             case nil:
                 return "Saved. Transcript and AI notes continue in the background."
             }

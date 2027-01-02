@@ -16,6 +16,8 @@ Self-hosted screen recording + AI meeting notes. Open-source alternative to Loom
 
 ## Sharing videos
 
+The recordings grid shows live client copies and playback visits beside each video that has them. Select either count to open the corresponding editor section. **Edit** holds the original preview, trim and sharing settings. Use **Client copies** for separate links, **Viewer activity** for playback history and **Files** for available downloads. **Copy original link** always refers to the source recording.
+
 | What you want | Where to start | What the viewer gets |
 |---|---|---|
 | Review a draft together | Original share link | Timestamped threads, pins, drawings, ranges and replies. Compare versions when available. |
@@ -47,9 +49,11 @@ Open **Client copies** on a ready video's edit page. Choose Prospect demo, Clien
 
 Use **Preview and publish** to watch the cut. Check flagged stills, silence and audio/video timing differences. A static desktop or a pause can be intentional. Check lip sync yourself and [review the privacy warnings](#review-private-details-before-publication). Choose **Publish link** when ready, then copy the new link. Publishing sends no invitation.
 
-- **One verified email** sends a ten-minute access code on request. A verified browser can return for up to 24 hours while the link is active. Optional private comments pause playback, attach the current time and support replies. The presenter can open the conversation from Client copies. Owner comment notifications honor the existing preference.
+- **One verified email** sends a ten-minute access code on request. A verified browser can return for up to 24 hours while the link is active. When private feedback is enabled, typing a comment pauses playback and pins the time. Select a marker to return to a thread. A reaction posts immediately at the current time without pausing. Replies stay with the original comment. The presenter can open the conversation from Client copies. Owner comment notifications honor the existing preference.
 - **Anyone with this link** permits forwarding and disables discussion. Password-protected sources require a named recipient for new copies.
 - **Revoke** closes the copy to new requests. Expiry runs from draft creation. Data already buffered or saved can remain accessible. Copies and conversations remain stored until the source is purged. Original links retain their own access and can still expose original footage. Keep those links private and protect the source separately.
+
+On a client copy, use Space to play or pause and J or L to skip six seconds. While paused, use the arrow keys to step a frame. Hover over the timeline to preview a frame from the shared cut. On phones the conversation sits below the player.
 
 For hosting requirements, see [Client copy setup](#client-copy-setup).
 
@@ -325,6 +329,8 @@ cd desktop
 ```
 
 That builds, locally signs, installs, and launches `/Applications/Loomola.app`.
+In video mode, select a microphone and use **Test mic** to check the input level. With **Camera** on, use **Preview** to check framing. Hiding the preview keeps the camera enabled for recording. Turn **Camera** off for a screen-only recording. The app remembers that choice.
+
 Grant Microphone, Screen Recording and Accessibility permissions when prompted. Camera access is only needed for video with the camera enabled. If you change Screen Recording permission, quit and relaunch the app.
 
 Desktop details live in [`desktop/README.md`](desktop/README.md).

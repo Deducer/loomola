@@ -79,6 +79,7 @@ export function messages(key: string) {
   return db
     .select({
       id: m.id,
+      createdAt: m.createdAt,
       atSec: m.atSec,
       fromOwner: m.fromOwner,
       parentId: m.parentId,

@@ -11,7 +11,6 @@ import { listCommentsForRecording } from "@/db/queries/comments";
 import { toReviewComment } from "@/lib/review/comments";
 import { presignGet } from "@/lib/r2/presigned-get";
 import { bucketize } from "@/lib/viewer/dropoff";
-import { ClientDeliveries } from "@/components/edit/client-deliveries";
 import { EditShell } from "@/components/edit/edit-shell";
 import { EditHeader } from "@/components/edit/edit-header";
 import { SettingsSection } from "@/components/edit/settings-section";
@@ -199,23 +198,15 @@ export default async function EditRecordingPage({
           <ProcessingStatusWatcher
             items={[{ id: rec.id, status: rec.status }]}
           />
-          {rec.type === "video" && isReady && durationSec != null && (
-            <ClientDeliveries
-              key={JSON.stringify([rec.id, rec.title, rec.brand?.id, !!rec.passwordHash, trimStartSec, trimEndSec])}
-              recordingId={rec.id}
-              title={rec.title ?? ""}
-              start={trimStartSec ?? 0}
-              end={trimEndSec ?? durationSec}
-              locked={!!rec.passwordHash}
-              videoUrl={signedVideoUrl}
-              thumbnails={thumbnails}
-              duration={durationSec}
-              fps={rec.fps != null ? Number(rec.fps) : null}
-              brand={rec.brand && { name: rec.brand.name, ctaLabel: rec.brand.ctaLabel, ctaUrl: rec.brand.ctaUrl }}
-            />
-          )}
-          {rec.type === "video" && isReady && <PlaybackActivity recordingId={rec.id} slug={rec.slug} />}
           <EditShell
+            copies={rec.type === "video" && isReady && durationSec != null ? {
+              recordingId: rec.id, title: rec.title ?? "",
+              start: trimStartSec ?? 0, end: trimEndSec ?? durationSec,
+              locked: !!rec.passwordHash, videoUrl: signedVideoUrl,
+              thumbnails, duration: durationSec, fps: rec.fps != null ? Number(rec.fps) : null,
+              brand: rec.brand && { name: rec.brand.name, ctaLabel: rec.brand.ctaLabel, ctaUrl: rec.brand.ctaUrl },
+            } : null}
+            activity={rec.type === "video" && isReady ? <PlaybackActivity recordingId={rec.id} slug={rec.slug} /> : null}
             stickyPreview={false}
             header={
               <EditHeader
@@ -349,7 +340,7 @@ export default async function EditRecordingPage({
                 <section>
                   <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-text-muted">
                     <BarChart3 className="h-3.5 w-3.5" />
-                    Analytics
+                    Original link drop-off
                   </h2>
                   <DropoffChart buckets={dropoffBuckets} />
                 </section>

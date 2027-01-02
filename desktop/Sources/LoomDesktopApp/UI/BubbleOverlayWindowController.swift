@@ -73,10 +73,10 @@ final class BubbleOverlayWindowController {
         hoverTimer?.cancel()
     }
 
-    func showPlaceholder() {
+    func showPlaceholder(deviceID: String? = nil) {
         // Idempotent camera start. hide() stops the coordinator, so
         // every show must restart it.
-        cameraCoordinator?.requestPermissionAndStart(deviceID: nil)
+        cameraCoordinator?.requestPermissionAndStart(deviceID: deviceID)
 
         if let hostPanel {
             // Reset transient state on re-show so a stale isDragging

@@ -37,6 +37,7 @@ export type VideoPlayerHandle = {
 
 type Props = {
   slug: string;
+  protectedCopy?: boolean;
   initialSignedUrl: string;
   /** Still frame shown before play, instead of a black box. */
   posterUrl?: string | null;
@@ -79,6 +80,7 @@ type Props = {
 export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPlayer(
   {
     slug,
+    protectedCopy = false,
     initialSignedUrl,
     posterUrl = null,
     chapters,
@@ -513,7 +515,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   useEffect(() => {
     if (!keyboard) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (wrapperRef.current?.closest("[hidden]") || e.metaKey || e.ctrlKey || e.altKey) return;
       // Only when nothing in particular has focus, or focus is in this
       // player (its buttons keep Space). Buttons, links, tabs and the
       // comment filter elsewhere keep their own keys.
@@ -575,6 +577,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   }, [muted]);
 
   async function refreshUrl() {
+    // A client copy has no public recording URL. Recheck access on its own route.
+    if (protectedCopy) {
+      setError("check your connection or access to this video");
+      return;
+    }
     if (refreshing) return;
     setRefreshing(true);
     try {
@@ -621,6 +628,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
   }
 
   function retry() {
+    if (protectedCopy) {
+      setError(null);
+      videoRef.current?.load();
+      return;
+    }
     refreshBudget.reset();
     refreshBudget.take(videoRef.current?.currentTime ?? 0);
     void refreshUrl();
@@ -668,6 +680,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, Props>(function VideoPl
       )}
       <Seekbar
         playerEl={playerRoot}
+        previewUrl={protectedCopy ? src : undefined}
         videoEl={videoRef.current}
         chapters={chapters}
         totalDuration={totalDuration}

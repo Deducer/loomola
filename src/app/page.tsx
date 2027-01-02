@@ -153,7 +153,7 @@ export default async function HomePage({
       <div
         className={cn(
           "mx-auto flex",
-          activeTab === "notes" ? "max-w-[1040px]" : "max-w-6xl"
+          activeTab === "notes" ? "max-w-[1040px]" : "max-w-[1560px]"
         )}
       >
         <FolderSidebar

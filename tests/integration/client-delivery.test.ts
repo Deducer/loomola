@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, it, expect, vi } from "vitest";
 import { randomUUID, randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { searchRecordings } from "@/db/queries/search";
 import { deliveries, mediaObjects } from "@/db/schema";
 import {
   GET as list,
@@ -216,11 +217,19 @@ describe.skipIf(!url)("private copies on isolated Postgres", () => {
       parentId: message.id,
     });
     expect(JSON.stringify(thread)).not.toContain(base.recipient);
+    expect(Date.parse(thread[0].createdAt)).toBeGreaterThan(0);
+    mock.user = "";
+    const reaction = { atSec: 1.25, body: "👍", parentId: null };
+    const reacted = await (await post("comments", reaction)).json();
+    expect(reacted[2]).toMatchObject({ ...reaction, fromOwner: false });
+    expect(JSON.stringify(reacted)).not.toContain(base.recipient);
+    mock.user = owner;
     await change(req({ id: key, action: "revoke" }), ctx);
     expect((await publish()).status).toBe(409);
     mock.user = "";
     expect(await access(key)).toBeNull();
     expect((await post("comments", root)).status).toBe(404);
+    expect((await post("comments", reaction)).status).toBe(404);
   });
   it("requires explicit review of flagged text before publication", async () => {
     const key = await draft({ ...base, intro: "Contact demo@example.test" });
@@ -372,12 +381,21 @@ describe.skipIf(!url)("private copies on isolated Postgres", () => {
     expect(await access(hidden)).toBeNull();
     expect((await record()).status).toBe(204);
     mock.user = owner;
+    const dashboard = async (ownerId: string) =>
+      (await searchRecordings({ ownerId, type: "video" })).find((r) => r.id === id);
+    const card = await dashboard(owner);
+    expect(card?.liveCopies).toBeGreaterThanOrEqual(4);
+    expect(card?.clientVisits).toBeGreaterThanOrEqual(1);
+    expect(JSON.stringify(card)).not.toContain(input.recipient);
+    expect(card).not.toHaveProperty("passwordHash");
+    expect(await dashboard(randomUUID())).toBeUndefined();
     const rows = (await (await activity(req(), ctx)).json()).rows;
     expect(
       rows.find((r: { deliveryId: string }) => r.deliveryId === second)
         .recipient,
     ).toBe(input.recipient);
     await change(req({ id: first, action: "revoke" }), ctx);
+    expect((await dashboard(owner))?.liveCopies).toBe(card!.liveCopies! - 1);
     mock.user = "";
     expect((await access(second))?.allowed).toBe(false);
     expect((await record()).status).toBe(404);

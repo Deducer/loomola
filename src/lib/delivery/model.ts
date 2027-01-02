@@ -81,6 +81,7 @@ export type RenderResult = {
   summary: string;
 };
 export type Reply = {
+  createdAt: string;
   id: string;
   parentId: string | null;
   body: string;

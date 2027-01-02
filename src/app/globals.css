@@ -357,3 +357,43 @@ html, body {
     [data-review-motion="true"] .review-reference { opacity: 0; translate: 5px 0; }
   }
 }
+
+/* Keep original-link controls away from the private publishing flow. */
+.edit-workspace:not([data-section="edit"]) .original-share {
+  display: none;
+}
+
+.client-stage .plyr-rounded {
+  --plyr-control-radius: 8px;
+  --plyr-control-icon-size: 17px;
+  --plyr-control-spacing: 10px;
+  --plyr-font-size-time: 13px;
+  --plyr-video-control-background-hover: rgb(255 255 255 / 18%);
+}
+
+.client-stage .plyr-rounded .plyr:not(:fullscreen):not(.plyr--fullscreen-fallback) {
+  box-shadow: 0 1px 3px #0002, 0 12px 32px #0001;
+  border-radius: clamp(10px, 1.4vw, 18px);
+}
+
+.client-stage .plyr-rounded .plyr__control--overlaid {
+  background: rgb(16 19 24 / 76%);
+  border: 1px solid rgb(255 255 255 / 42%);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 20%);
+  padding: clamp(16px, 2.1vw, 26px);
+  backdrop-filter: blur(12px);
+}
+.client-stage .plyr-rounded .plyr__control--overlaid svg {
+  width: clamp(22px, 2vw, 30px);
+  height: clamp(22px, 2vw, 30px);
+}
+.client-film :is(a,button,input,summary):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .client-stage .plyr-rounded .plyr__control--overlaid {
+    transition: none;
+    transform: translate(-50%, -50%);
+  }
+}

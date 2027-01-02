@@ -1,11 +1,25 @@
 "use client";
 
 import { Tracking } from "@/components/viewer/tracking";
-import { useCallback, useRef, useState } from "react";
+import {
+  VideoPlayer,
+  type VideoPlayerHandle,
+} from "@/components/viewer/video-player";
+import { buildThreads } from "@/lib/review/comments";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CopyLinkButton } from "@/components/share/copy-link-button";
 import { time, type Reply, type Finding } from "@/lib/delivery/model";
-import { LockKeyhole, MessageCircle, Play } from "lucide-react";
+import {
+  LockKeyhole,
+  MessageCircle,
+  Play,
+  Heart,
+  ThumbsUp,
+  Lightbulb,
+  CornerDownRight,
+  Send,
+} from "lucide-react";
 
 async function submit(url: string, body: unknown, method = "POST") {
   const r = await fetch(url, {
@@ -104,7 +118,14 @@ export function Verify({
   );
 }
 
+const reactions = [
+  { label: "Like", body: "👍", Icon: ThumbsUp },
+  { label: "Love", body: "❤️", Icon: Heart },
+  { label: "Great idea", body: "💡", Icon: Lightbulb },
+] as const;
+
 type Props = {
+  duration: number;
   id: string;
   accent: string;
   draft: boolean;
@@ -121,6 +142,7 @@ type Props = {
   } | null;
 };
 export function Player({
+  duration,
   id,
   accent,
   draft,
@@ -130,8 +152,18 @@ export function Player({
   admin,
 }: Props) {
   const [reviewed, acknowledge] = useState(false);
-  const player = useRef<HTMLVideoElement>(null);
-  const getVideo = useCallback(() => player.current, []);
+  const player = useRef<VideoPlayerHandle>(null);
+  const getVideo = useCallback(
+    () => player.current?.getVideoElement() ?? null,
+    [],
+  );
+  // Plyr is initialized once. A fresh ready handler on every timestamp
+  // would destroy the playing element and replace it with a detached clone.
+  const restorePosition = useCallback(() => {
+    if (!isOwner) return;
+    const match = location.hash.match(/^#t=(\d+(?:\.\d+)?)$/);
+    if (match) player.current?.seek(Math.min(Number(match[1]), duration));
+  }, [isOwner, duration]);
   const composer = useRef<HTMLTextAreaElement>(null);
   const [items, setItems] = useState(initial);
   const [reply, to] = useState<Reply | null>(null);
@@ -140,8 +172,70 @@ export function Player({
   const [at, seek] = useState(0);
   const [body, write] = useState("");
   const api = "/api/v/d/" + id;
+  const [posting, setPosting] = useState("");
+  const [anchor, pin] = useState<number | null>(null);
+  const threads = useMemo(
+    () =>
+      buildThreads(
+        items.map((item) => ({
+          ...item,
+          timestampSec: item.atSec,
+          commenterName:
+            item.fromOwner === isOwner
+              ? "You"
+              : item.fromOwner
+                ? "Presenter"
+                : "Recipient",
+          annotation: null,
+          endSec: null,
+          resolvedAt: null,
+        })),
+      ),
+    [items, isOwner],
+  );
+  function focusThread(threadId: string) {
+    const node = document.getElementById("thread-" + threadId);
+    node?.focus({ preventScroll: true });
+    node?.scrollIntoView({ block: "nearest" });
+  }
+  async function post(text: string, reaction = false) {
+    if (!text.trim() || busy || draft) return;
+    setBusy(true);
+    setPosting("");
+    setError("");
+    const atSec = reaction
+      ? (player.current?.getCurrentTime() ?? at)
+      : (reply?.atSec ?? anchor ?? at);
+    const parentId = reaction ? null : (reply?.id ?? null);
+    try {
+      const updated: Reply[] = await submit(api + "/comments", {
+        body: text,
+        atSec,
+        parentId,
+      });
+      setItems(updated);
+      if (!reaction) {
+        write("");
+        to(null);
+        pin(null);
+      }
+      setPosting(
+        (reaction
+          ? "Reaction sent"
+          : parentId
+            ? "Reply posted"
+            : "Comment posted") +
+          " at " +
+          time(atSec),
+      );
+    } catch {
+      setError("Couldn’t send feedback. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
   function jump(seconds: number) {
-    const el = player.current;
+    const el = getVideo();
     if (!el) return;
     el.pause();
     el.currentTime = seconds;
@@ -194,7 +288,11 @@ export function Player({
                 Publish link
               </Button>
             ) : (
-              <CopyLinkButton url={"/v/d/" + id} absolute />
+              <CopyLinkButton
+                label="Copy client link"
+                url={"/v/d/" + id}
+                absolute
+              />
             )}
           </div>
           <p className="text-xs text-text-muted">
@@ -271,161 +369,218 @@ export function Player({
           </a>
         </aside>
       )}
-      <video
-        className="mt-5 max-h-[70vh] w-full rounded-xl bg-bg-sidebar shadow-sm"
-        style={{ accentColor: accent }}
-        ref={player}
-        controls
-        playsInline
-        preload="metadata"
-        src={api + "/movie"}
-        poster={api + "/poster"}
-        onLoadedMetadata={(e) => {
-          if (!isOwner) return;
-          const match = location.hash.match(/^#t=(\d+(?:\.\d+)?)$/);
-          if (match)
-            e.currentTarget.currentTime = Math.min(
-              Number(match[1]),
-              e.currentTarget.duration,
-            );
-        }}
-        onTimeUpdate={(e) => seek(e.currentTarget.currentTime)}
-        onError={() =>
-          setError(
-            "Playback is unavailable. Refresh the page to check your access.",
-          )
+      <div
+        className={
+          "mt-6 min-w-0 gap-7 sm:mt-8 " +
+          (feedback ? "grid xl:grid-cols-[minmax(0,1fr)_350px]" : "")
         }
-      />
-      {!isOwner && !draft && (
-        <Tracking endpoint={api + "/progress"} getVideo={getVideo} />
-      )}
-      {error && (
-        <p className="mt-3 text-sm" role="alert">
-          {error}
-        </p>
-      )}
-      {feedback && (
-        <section className="mt-6">
-          <h2 className="flex items-center gap-2 text-base font-semibold">
-            <MessageCircle size={17} />
-            Conversation
-          </h2>
-          <p className="mt-1 text-sm text-text-muted">
-            Only the presenter and the invited viewer can read this thread.
-          </p>
-          <form
-            className="mt-4 rounded-xl border border-border-strong bg-bg-elevated p-3 focus-within:border-accent"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!body.trim() || busy || draft) return;
-              setBusy(true);
-              setError("");
-              try {
-                setItems(
-                  await submit(api + "/comments", {
-                    body,
-                    atSec: reply?.atSec ?? at,
-                    parentId: reply?.id ?? null,
-                  }),
-                );
-                write("");
-                to(null);
-              } catch {
-                setError(
-                  "Your message wasn’t posted. Check your connection and try again.",
-                );
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            <textarea
-              className="w-full resize-y bg-transparent p-1 outline-none"
-              ref={composer}
-              rows={2}
-              aria-label="Comment"
-              maxLength={2000}
-              disabled={draft || busy}
-              placeholder={
-                reply ? "Write a reply…" : "Ask a question or leave feedback…"
-              }
-              value={body}
-              onFocus={() => {
-                player.current?.pause();
-                seek(player.current?.currentTime ?? 0);
+      >
+        <div className="min-w-0 self-start xl:sticky xl:top-6">
+          <div className="client-stage">
+            <VideoPlayer
+              ref={player}
+              slug={id}
+              protectedCopy
+              initialSignedUrl={api + "/movie"}
+              posterUrl={api + "/poster"}
+              durationSec={duration}
+              accentColor={accent}
+              chapters={[]}
+              onTimeUpdate={seek}
+              onReady={restorePosition}
+              threads={threads}
+              onSelectThread={(thread) => {
+                jump(thread.timestampSec);
+                focusThread(thread.id);
               }}
-              onChange={(e) => write(e.target.value)}
             />
-            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-              <span className="tabular-nums text-text-muted">
-                {reply ? "Reply at " : "Comment at "}
-                {time(reply?.atSec ?? at)}{" "}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1">
+            {!isOwner && !draft && (
+              <Tracking endpoint={api + "/progress"} getVideo={getVideo} />
+            )}
+            {feedback && !draft && (
+              <div
+                className="ml-auto flex items-center gap-1"
+                role="group"
+                aria-label="Send a reaction at the current time"
+              >
+                <span className="mr-1 text-xs text-text-muted">
+                  React at {time(at)}
+                </span>
+                {reactions.map(({ label, body: emoji, Icon }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void post(emoji, true)}
+                    title={"Send " + label}
+                    aria-label={"Send " + label}
+                    className="flex size-10 items-center justify-center rounded-full border border-border bg-bg-elevated hover:border-border-strong hover:text-accent disabled:opacity-50"
+                  >
+                    <Icon size={17} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div role="status" className="text-sm text-text-muted">
+            {posting}
+          </div>
+          {error && (
+            <p className="mt-3 text-sm text-destructive" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        {feedback && (
+          <section
+            aria-label="Private conversation"
+            className="min-w-0 self-start border-t border-border pt-5 xl:border-l xl:border-t-0 xl:pl-6 xl:pt-0"
+          >
+            <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+              <MessageCircle size={18} />
+              Conversation
+              {items.length > 0 && (
+                <span className="text-sm font-normal text-text-muted">
+                  {items.length}
+                </span>
+              )}
+            </h2>
+            <p className="mb-4 mt-1 text-xs leading-5 text-text-muted">
+              {draft
+                ? "Private comments open when this copy is published."
+                : "Only the presenter and invited viewer can read this."}
+            </p>
+            {!draft && (
+              <form
+                className="rounded-xl border border-border-strong bg-bg-elevated p-3 focus-within:border-accent"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void post(body);
+                }}
+              >
                 {reply && (
+                  <div className="mb-2 flex items-center gap-2 text-xs">
+                    <CornerDownRight size={14} />
+                    <span className="truncate">
+                      Replying to {label(reply)} at {time(reply.atSec)}
+                    </span>
+                    <button
+                      type="button"
+                      className="ml-auto underline"
+                      onClick={() => {
+                        to(null);
+                        pin(at);
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+                <textarea
+                  ref={composer}
+                  rows={2}
+                  aria-label="Comment"
+                  className="w-full resize-y bg-transparent text-base leading-relaxed outline-none sm:text-sm"
+                  maxLength={2000}
+                  disabled={busy}
+                  placeholder={
+                    reply
+                      ? "Write a reply…"
+                      : "Ask a question about this moment…"
+                  }
+                  value={body}
+                  onFocus={() => {
+                    player.current?.pause();
+                    if (!body) pin(player.current?.getCurrentTime() ?? at);
+                  }}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                      e.preventDefault();
+                      e.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                  onChange={(e) => {
+                    write(e.target.value);
+                    if (!e.target.value) pin(null);
+                  }}
+                />
+                <div className="mt-2 flex items-center justify-between gap-3">
                   <button
                     type="button"
-                    className="ml-2 underline"
-                    onClick={() => to(null)}
-                  >
-                    Cancel
-                  </button>
-                )}
-              </span>
-              <Button
-                size="sm"
-                type="submit"
-                disabled={draft || busy || !body.trim()}
-              >
-                {reply ? "Post reply" : "Post comment"}
-              </Button>
-            </div>
-          </form>
-          {items
-            .filter((i) => !i.parentId)
-            .map((root) => (
-              <article
-                key={root.id}
-                className="border-b border-border py-5 text-sm"
-              >
-                <div className="flex items-center gap-4">
-                  <strong>{label(root)}</strong>
-                  <button
-                    className="inline-flex items-center gap-1 rounded-full bg-bg-subtle px-2 py-1 font-mono"
-                    onClick={() => jump(root.atSec)}
+                    disabled={!!reply}
+                    title="Use current playback time"
+                    className="flex items-center gap-1 text-xs tabular-nums text-text-muted"
+                    onClick={() => pin(player.current?.getCurrentTime() ?? at)}
                   >
                     <Play size={12} />
-                    {time(root.atSec)}
+                    {time(reply?.atSec ?? anchor ?? at)}
                   </button>
+                  <Button
+                    size="sm"
+                    type="submit"
+                    disabled={busy || !body.trim()}
+                  >
+                    <Send size={13} />
+                    {reply ? "Post reply" : "Post comment"}
+                  </Button>
                 </div>
-                <p className="my-2 whitespace-pre-wrap break-words">
-                  {root.body}
-                </p>
-                {items
-                  .filter((i) => i.parentId === root.id)
-                  .map((r) => (
+              </form>
+            )}
+            <div className="mt-3 divide-y divide-border xl:max-h-[55vh] xl:overflow-y-auto xl:pr-2">
+              {threads.map((root) => (
+                <article
+                  key={root.id}
+                  id={"thread-" + root.id}
+                  tabIndex={-1}
+                  className="rounded-sm px-1 py-4 text-sm focus:bg-bg-subtle focus:outline-none focus:ring-1 focus:ring-inset focus:ring-border-strong"
+                >
+                  <div className="flex items-center gap-2">
+                    <strong>{root.commenterName}</strong>
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 rounded-md bg-bg-elevated px-2 py-1 text-xs font-medium tabular-nums hover:underline"
+                      onClick={() => jump(root.timestampSec)}
+                    >
+                      <Play size={12} />
+                      {time(root.timestampSec)}
+                    </button>
+                  </div>
+                  <p className="my-2 whitespace-pre-wrap break-words leading-relaxed">
+                    {root.body}
+                  </p>
+                  {root.replies.map((r) => (
                     <div
                       key={r.id}
-                      className="my-3 ml-3 border-l-2 border-border-strong pl-4"
+                      className="my-3 ml-1 border-l-2 border-border-strong pl-4"
                     >
-                      <strong>{label(r)}</strong>
-                      <p className="whitespace-pre-wrap break-words">
+                      <strong>{r.commenterName}</strong>
+                      <p className="whitespace-pre-wrap break-words leading-relaxed">
                         {r.body}
                       </p>
                     </div>
                   ))}
-                <button
-                  className="text-text-muted hover:underline"
-                  onClick={() => {
-                    to(root);
-                    jump(root.atSec);
-                    composer.current?.focus();
-                  }}
-                >
-                  Reply
-                </button>
-              </article>
-            ))}
-        </section>
-      )}
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 text-xs text-text-muted hover:underline"
+                    disabled={busy}
+                    onClick={() => {
+                      const item = items.find((x) => x.id === root.id);
+                      if (!item) return;
+                      to(item);
+                      jump(item.atSec);
+                      composer.current?.focus();
+                    }}
+                  >
+                    <CornerDownRight size={14} /> Reply
+                  </button>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
     </>
   );
 }

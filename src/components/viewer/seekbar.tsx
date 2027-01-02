@@ -47,6 +47,7 @@ const LIFT_TRANSITION = "bottom 400ms ease-in-out";
  */
 export function Seekbar({
   playerEl,
+  previewUrl,
   videoEl,
   chapters,
   totalDuration,
@@ -56,6 +57,7 @@ export function Seekbar({
   onBarElementChange,
 }: {
   playerEl: HTMLElement | null;
+  previewUrl?: string;
   videoEl: HTMLVideoElement | null;
   chapters: Chapter[];
   totalDuration: number;
@@ -71,6 +73,7 @@ export function Seekbar({
   const barRef = useRef<HTMLDivElement | null>(null);
   const [mounted, setMounted] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [hover, setHover] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const [bufferedEnd, setBufferedEnd] = useState(0);
 
@@ -175,6 +178,9 @@ export function Seekbar({
     onSeek(fractionFromClientX(e.clientX) * totalDuration);
   }
   function onPointerMove(e: React.PointerEvent) {
+    if (previewUrl && e.pointerType === "mouse" && !dragging) {
+      setHover(fractionFromClientX(e.clientX));
+    }
     if (!dragging) return;
     onSeek(fractionFromClientX(e.clientX) * totalDuration);
   }
@@ -192,6 +198,7 @@ export function Seekbar({
     <div
       ref={hitRef}
       className="review-seekbar"
+      onPointerLeave={() => setHover(null)}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -207,6 +214,9 @@ export function Seekbar({
         transition: LIFT_TRANSITION,
       }}
     >
+      {previewUrl && hover !== null && expanded && !dragging && (
+        <CopyPreview url={previewUrl} fraction={hover} duration={totalDuration} />
+      )}
       {/* Visible bar — chapter-segment pills with per-segment gradient
           fill. Pointer-events: none so the outer hit container handles
           all click/drag interaction; the bar itself is purely visual. */}
@@ -293,5 +303,34 @@ export function Seekbar({
       />
     </div>,
     playerEl
+  );
+}
+
+// Only fetch a preview after a deliberate hover. Use the protected copy's
+// own range endpoint: a sprite from the original may reveal trimmed frames.
+function CopyPreview({ url, fraction, duration }: { url: string; fraction: number; duration: number }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const seconds = Math.min(fraction * duration, Math.max(0, duration - 0.05));
+  const [frame, setFrame] = useState<number | null>(null);
+  useEffect(() => {
+    const id = window.setTimeout(() => setFrame(seconds), 180);
+    return () => window.clearTimeout(id);
+  }, [seconds]);
+  useEffect(() => {
+    if (ref.current && frame !== null) ref.current.currentTime = frame;
+  }, [frame]);
+
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute bottom-6 flex -translate-x-1/2 flex-col items-center gap-1"
+      style={{ left: `clamp(86px, ${fraction * 100}%, calc(100% - 86px))` }}>
+      {frame !== null && (
+        <video ref={ref} src={url} muted playsInline preload="metadata" disablePictureInPicture
+          className="aspect-video w-40 rounded-md border border-white/40 bg-black object-contain shadow-lg"
+          style={{ width: 160, height: 90, opacity: seconds === frame ? 1 : 0 }} />
+      )}
+      <span className="rounded bg-black/85 px-2 py-1 text-xs font-medium tabular-nums text-white">
+        {Math.floor(seconds / 60)}:{String(Math.floor(seconds % 60)).padStart(2, "0")}
+      </span>
+    </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Folder,
   FolderPlus,
+  FolderOpen,
   Inbox,
   Layers,
   Pencil,
@@ -114,7 +115,7 @@ export function FolderSidebar({
         className={cn(
           "flex items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors",
           currentFolderId === null
-            ? "bg-bg-elevated text-text"
+            ? "bg-bg-elevated font-semibold text-text"
             : "text-text-muted hover:bg-bg-subtle hover:text-text"
         )}
         onClick={() => goto(router, p, { folder: "__unfiled" })}
@@ -215,7 +216,7 @@ function SidebarLink({
       className={cn(
         "flex items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors",
         active
-          ? "bg-bg-elevated text-text"
+          ? "bg-bg-elevated font-semibold text-text"
           : "text-text-muted hover:bg-bg-subtle hover:text-text"
       )}
     >
@@ -280,9 +281,9 @@ function FolderNodeRow({
     <>
       <div
         className={cn(
-          "group flex items-center gap-1 rounded-md px-1 py-1 text-sm transition-colors",
+          "group flex min-h-9 items-center gap-1.5 rounded-lg px-1 py-1.5 text-sm transition-colors",
           active
-            ? "bg-bg-elevated text-text"
+            ? "bg-bg-elevated font-semibold text-text"
             : "text-text-muted hover:bg-bg-subtle hover:text-text"
         )}
         style={{ paddingLeft: 4 + depth * 12 }}
@@ -304,7 +305,7 @@ function FolderNodeRow({
         >
           <ChevronRight className="h-3.5 w-3.5" />
         </button>
-        <Folder className="h-4 w-4 shrink-0" />
+        {active ? <FolderOpen className="size-4 shrink-0 text-accent"/> : <Folder className="size-4 shrink-0"/>}
         {renaming ? (
           <RenameInput
             folderId={node.id}
@@ -314,13 +315,14 @@ function FolderNodeRow({
         ) : (
           <button
             type="button"
+            aria-current={active ? "page" : undefined}
             onClick={() => goto(router, p, { folder: node.id })}
             className="flex-1 truncate text-left"
           >
             {node.name}
           </button>
         )}
-        <div className="hidden items-center gap-0.5 group-hover:flex">
+        <div className="hidden items-center gap-0.5 group-hover:flex group-focus-within:flex touch:flex">
           <Button
             variant="ghost"
             size="icon"

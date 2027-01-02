@@ -30,6 +30,13 @@ enum RecorderWindowGeometry {
 }
 
 @MainActor
+final class CameraPreviewState: ObservableObject {
+    static let shared = CameraPreviewState()
+    static let toggle = Notification.Name("loomola.toggleCameraPreview")
+    @Published fileprivate(set) var visible = false
+}
+
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     // The recorder and the native Settings scene must share one auth/capture session.
     let recorderViewModel = RecorderViewModel()
@@ -64,6 +71,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self, selector: #selector(cameraPreferenceChanged),
             name: VideoCameraPreference.changed, object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(toggleIdlePreview),
+            name: CameraPreviewState.toggle, object: nil
+        )
         // Refresh menubar item titles when the recording state flips
         // so "Start Recording" ↔ "Stop Recording" tracks reality.
         // Also auto-show the bubble overlay when video recording
@@ -81,10 +92,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.statusItem?.menu?.update()
                 let isVideoRecording = RecorderCommands.isVideoRecording
                 if isVideoRecording, VideoCameraPreference.enabled(), !self.bubbleOverlay.isVisible {
-                    self.bubbleOverlay.showPlaceholder()
+                    self.bubbleOverlay.showPlaceholder(deviceID: self.recorderViewModel.selectedCameraDeviceID)
                 } else if !isVideoRecording, self.wasVideoRecording {
                     self.bubbleOverlay.hide()
                 }
+                CameraPreviewState.shared.visible = self.bubbleOverlay.isVisible
                 self.wasVideoRecording = isVideoRecording
             }
         }
@@ -230,7 +242,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func cameraPreferenceChanged() {
         if !VideoCameraPreference.enabled() { bubbleOverlay.hide() }
+        CameraPreviewState.shared.visible = bubbleOverlay.isVisible
         statusItem?.menu?.update()
+    }
+
+    @objc private func toggleIdlePreview() {
+        guard !recorderViewModel.isStartingRecording, recorderViewModel.activeRecordingKind == nil else { return }
+        toggleBubbleOverlay()
     }
 
     @objc private func toggleBubbleOverlay() {
@@ -238,8 +256,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if bubbleOverlay.isVisible {
             bubbleOverlay.hide()
         } else {
-            bubbleOverlay.showPlaceholder()
+            bubbleOverlay.showPlaceholder(deviceID: recorderViewModel.selectedCameraDeviceID)
         }
+        CameraPreviewState.shared.visible = bubbleOverlay.isVisible
     }
 
     @objc private func openDashboard() {

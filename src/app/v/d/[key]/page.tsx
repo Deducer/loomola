@@ -1,6 +1,7 @@
 import { access, messages } from "@/lib/delivery/access";
 import { presignGet } from "@/lib/r2/presigned-get";
 import { BrandLogo } from "@/components/brand/brand-logo";
+import { ArrowUpRight, Library } from "lucide-react";
 import { Player, Verify } from "./viewer";
 
 export const metadata = {
@@ -36,40 +37,49 @@ export default async function Delivery({
   const dark = brand?.darkKey ? await presignGet(brand.darkKey) : null;
   const accent = brand?.accent ?? "var(--accent)";
   return (
-    <main className="mx-auto max-w-5xl px-4 pb-20 pt-5 sm:px-10 sm:pt-9">
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        {brand &&
-          (logo || dark ? (
-            <BrandLogo
-              light={logo ?? null}
-              dark={dark}
-              alt={brand.name}
-              className="max-h-10 max-w-44 object-contain"
-            />
-          ) : (
-            <strong className="text-xl tracking-tight">{brand.name}</strong>
-          ))}
-        {button && (
-          <a
-            data-video-next=""
-            href={button.url}
-            target="_blank"
-            rel="noreferrer"
-            className="rounded-full border border-border-strong bg-bg-elevated px-4 py-2 text-sm font-medium hover:underline"
-          >
-            {button.label} ↗
-          </a>
-        )}
-      </header>
-      {copy.libraryId && copy.state === "live" && (
-        <a
-          href={"/v/library/" + copy.libraryId}
-          className="mb-4 inline-block text-sm text-text-muted underline"
-        >
-          Video library
-        </a>
+    <main
+      className={
+        "client-film mx-auto px-4 pb-16 pt-5 sm:px-9 sm:pt-8 " +
+        (copy.feedback ? "max-w-[1540px]" : "max-w-6xl")
+      }
+    >
+      {(brand || button || (copy.libraryId && copy.state === "live")) && (
+        <header className="mb-7 flex flex-wrap items-center gap-4 border-b border-border pb-5 sm:mb-9">
+          {brand &&
+            (logo || dark ? (
+              <BrandLogo
+                light={logo ?? null}
+                dark={dark}
+                alt={brand.name}
+                className="max-h-10 max-w-44 object-contain"
+              />
+            ) : (
+              <strong className="text-xl tracking-tight">{brand.name}</strong>
+            ))}
+          <span className="grow" />
+          {copy.libraryId && copy.state === "live" && (
+            <a
+              href={"/v/library/" + copy.libraryId}
+              className="inline-flex items-center gap-2 text-sm text-text-muted hover:text-text"
+            >
+              <Library size={16} />
+              Video library
+            </a>
+          )}
+          {button && (
+            <a
+              data-video-next=""
+              href={button.url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-10 items-center gap-2 rounded-full bg-text px-5 py-2 text-sm font-semibold text-bg hover:opacity-90"
+            >
+              {button.label} <ArrowUpRight size={16} />
+            </a>
+          )}
+        </header>
       )}
-      <h1 className="break-words text-2xl font-semibold leading-tight tracking-tight sm:text-4xl">
+      <h1 className="max-w-4xl text-balance break-words text-[1.65rem] font-semibold leading-[1.12] tracking-[-0.035em] sm:text-[clamp(2rem,3.3vw,2.8rem)]">
         {settings.title}
       </h1>
       {settings.intro && (
@@ -79,11 +89,19 @@ export default async function Delivery({
       )}
       <Player
         id={key}
+        duration={grant.copy.result.duration}
         accent={accent}
         feedback={copy.feedback}
         draft={copy.state === "draft"}
         isOwner={isOwner}
-        initial={copy.feedback ? await messages(key) : []}
+        initial={
+          copy.feedback
+            ? (await messages(key)).map((m) => ({
+                ...m,
+                createdAt: m.createdAt.toISOString(),
+              }))
+            : []
+        }
         admin={
           isOwner
             ? {

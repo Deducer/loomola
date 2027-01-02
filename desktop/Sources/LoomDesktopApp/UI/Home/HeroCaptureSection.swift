@@ -9,12 +9,16 @@ struct HeroCaptureSection: View {
     @ObservedObject var viewModel: RecorderViewModel
     @Binding var captureMode: CaptureMode
     @AppStorage(VideoCameraPreference.key) private var cameraEnabled = true
+    @ObservedObject private var preview = CameraPreviewState.shared
     @StateObject private var micCheck = MicCheckController()
 
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.md) {
-            modeSelector
-            actions
+            HStack(spacing: DSSpacing.md) {
+                modeSelector
+                Spacer(minLength: DSSpacing.sm)
+                if captureMode == .video { readinessStatus }
+            }
             divider
             pickers
             if viewModel.activeRecordingKind == nil {
@@ -23,6 +27,21 @@ struct HeroCaptureSection: View {
                     deviceID: viewModel.selectedMicDeviceID,
                     deviceName: selectedMicName
                 )
+            }
+            divider
+            HStack {
+                if captureMode == .video {
+                    Label(cameraEnabled ? "Screen and camera" : "Screen only", systemImage: cameraEnabled ? "video" : "video.slash")
+                        .font(DSFont.Body.sm())
+                        .foregroundStyle(DSColor.Text.secondary)
+                }
+                Spacer(minLength: DSSpacing.sm)
+                actions
+            }
+        }
+        .onChange(of: captureMode) { _, mode in
+            if mode != .video && preview.visible {
+                NotificationCenter.default.post(name: CameraPreviewState.toggle, object: nil)
             }
         }
         .onChange(of: viewModel.selectedMicDeviceID) { _, _ in micCheck.cancel() }
@@ -147,7 +166,6 @@ struct HeroCaptureSection: View {
         switch captureMode {
         case .video:
             HStack(spacing: DSSpacing.lg) {
-                readinessStatus
                 microphonePicker
                 Toggle("Camera", isOn: $cameraEnabled)
                     .toggleStyle(.switch)
@@ -159,7 +177,14 @@ struct HeroCaptureSection: View {
                         NotificationCenter.default.post(name: VideoCameraPreference.changed, object: nil)
                         viewModel.refreshRecorderReadiness()
                     }
-                if cameraEnabled { cameraPicker }
+                if cameraEnabled {
+                    cameraPicker
+                    SecondaryButton(preview.visible ? "Hide preview" : "Preview", icon: preview.visible ? "eye.slash" : "eye") {
+                        NotificationCenter.default.post(name: CameraPreviewState.toggle, object: nil)
+                    }
+                    .disabled(viewModel.isStartingRecording || viewModel.activeRecordingKind != nil)
+                    .help("Show or hide the camera bubble before starting")
+                }
             }
         case .audio:
             HStack(spacing: DSSpacing.lg) {

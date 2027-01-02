@@ -50,6 +50,9 @@ export type RecordingListItem = Pick<
   aiTitle: string | null;
   viewCount: number;
   commentCount: number;
+  liveCopies?: number;
+  clientVisits?: number;
+  originalLocked?: boolean;
   /** Transcription finished and heard nothing (isNoSpeechTranscript). */
   noSpeech: boolean;
   /** Version stack: live versions in the stack, and this row's position. */

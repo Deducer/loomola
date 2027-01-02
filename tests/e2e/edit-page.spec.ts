@@ -32,10 +32,10 @@ test.describe("/recordings/[id]/edit", () => {
     await expect(
       page.getByRole("link", { name: /Dashboard/i })
     ).toBeVisible();
-    // Edit page header shows the share URL with a "View public →" link
+    // Edit page header shows the share URL with a "Open original →" link
     // and a Rename pencil button. Status renders as a Badge (no "Status:" prefix).
     await expect(
-      page.getByRole("link", { name: /View public/i })
+      page.getByRole("link", { name: /Open original/i })
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: /Rename/i })
@@ -43,6 +43,14 @@ test.describe("/recordings/[id]/edit", () => {
     await expect(
       page.getByRole("heading", { name: "Clips" })
     ).toBeVisible();
+    const activity = page.getByRole("link", { name: "Viewer activity" });
+    if (await activity.isVisible()) {
+      await activity.click();
+      await expect(page.getByRole("link", { name: "Open original" })).toBeHidden();
+      await expect(page.getByRole("heading", { name: "Playback and clicks" })).toBeVisible();
+      await page.getByRole("link", { name: "Edit", exact: true }).click();
+      await expect(page.getByRole("link", { name: "Open original" })).toBeVisible();
+    }
     await page.getByRole("button", { name: "Add clip" }).click();
     await expect(
       page.getByRole("dialog", { name: "Add a clip" })

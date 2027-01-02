@@ -10,6 +10,10 @@ for the curated notes.
 
 ### Added
 
+- **Client player.** Branded playback controls, keyboard shortcuts, scrub previews from the shared cut and timestamped private conversations with replies and reactions.
+- **Recording workspace.** A larger preview and separate views for editing, preparing client copies, checking activity and downloading files. Video cards link to live copies and visit counts.
+- **Mac recorder.** Check camera framing and microphone levels before recording and follow upload progress afterward.
+
 - **Viewer activity.** View play coverage, repeat visits, last playback positions, next-step clicks and optional completion notifications. Fixed the previous five-second credit per thirty-second heartbeat. Requires migration `0049`.
 - **Sensitive information review.** New client copies scan draft text and sampled frames for possible private information before publishing. The runtime image includes English Tesseract.
 - **Private libraries.** Include selected video copies in a branded library for one verified email. Existing shares are excluded. Requires migration `0050`.

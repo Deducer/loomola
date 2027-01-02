@@ -113,20 +113,20 @@ struct MicCheckRow: View {
                 .frame(width: 16)
             if check.result == .listening {
                 MicCheckMeter(level: check.level)
-                    .frame(width: 80, height: 8)
+                    .frame(width: 112, height: 12)
             }
             Text(message)
                 .font(DSFont.Body.sm())
                 .foregroundStyle(check.result == .idle ? DSColor.Text.secondary : tint)
-                .lineLimit(1)
-                .truncationMode(.middle)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: DSSpacing.sm)
             SecondaryButton(check.result == .listening ? "Listening…" : "Test mic", icon: "waveform") {
                 check.run(deviceID: deviceID)
             }
             .disabled(check.result == .listening)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .onDisappear { check.cancel() }
     }
 
@@ -162,17 +162,20 @@ private struct MicCheckMeter: View {
     let level: Double
 
     var body: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Capsule().fill(DSColor.Bg.subtle)
-                Capsule()
-                    .fill(level >= VideoMicStatus.soundThreshold ? DSColor.State.success : DSColor.Text.tertiary)
-                    // Peak level is linear and speech peaks around 0.1-0.5;
-                    // a square root makes normal speech fill most of the bar.
-                    .frame(width: proxy.size.width * min(1, sqrt(max(0, level)) * 1.4))
+        let normalized = min(1, sqrt(max(0, level)) * 1.4)
+        HStack(spacing: 2) {
+            ForEach(0..<16, id: \.self) { index in
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(Double(index) < normalized * 16 ? signalColor : DSColor.Bg.subtle)
             }
         }
         .animation(.linear(duration: 0.08), value: level)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Microphone level")
+        .accessibilityValue("\(Int(normalized * 100)) percent")
+    }
+
+    private var signalColor: Color {
+        level >= VideoMicStatus.soundThreshold ? DSColor.State.success : DSColor.Text.tertiary
     }
 }

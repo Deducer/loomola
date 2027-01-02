@@ -6,6 +6,8 @@ import {
   brandProfiles,
   views,
   comments,
+  deliveries,
+  playbackVisits,
   people,
 } from "@/db/schema";
 import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
@@ -183,6 +185,16 @@ export async function searchRecordings(params: {
       brandName: brandProfiles.name,
       brandAccent: brandProfiles.accentColor,
       aiTitle: aiOutputs.titleSuggested,
+      // Counts are scoped to the owner's matching recording. Never pass
+      // client addresses, access tokens or password hashes into the grid.
+      liveCopies: sql<number>`(select count(*)::int from ${deliveries}
+        where ${deliveries.recordingId}=${mediaObjects.id}
+        and ${deliveries.state}='live' and ${deliveries.expiresAt}>now())`,
+      clientVisits: sql<number>`(select count(*)::int from ${playbackVisits}
+        where ${playbackVisits.recordingId}=${mediaObjects.id}
+        and ${playbackVisits.deliveryId} is not null
+        and ${playbackVisits.seconds}>0)`,
+      originalLocked: sql<boolean>`${mediaObjects.passwordHash} is not null`,
       viewCount: viewCountExpr,
       commentCount: commentCountExpr,
       noSpeech: noSpeechSql,
@@ -236,6 +248,11 @@ export async function searchRecordings(params: {
       createdAt: r.createdAt,
       brand,
       aiTitle: r.aiTitle,
+      ...(r.type==="video" && {
+        liveCopies: r.liveCopies,
+        clientVisits: r.clientVisits,
+        originalLocked: r.originalLocked,
+      }),
       viewCount: r.viewCount ?? 0,
       commentCount: r.commentCount ?? 0,
       noSpeech: r.noSpeech === true,

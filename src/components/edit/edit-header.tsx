@@ -136,8 +136,8 @@ export function EditHeader({
         </div>
       )}
 
-      <div className="mt-4 flex flex-col gap-3 rounded-lg border border-border bg-bg-subtle p-3 sm:flex-row sm:items-center">
-        <code className="min-w-0 truncate rounded-md bg-bg-elevated px-3 py-2 font-mono text-xs text-text-muted sm:flex-1">
+      <div className="original-share mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <code className="min-w-0 truncate text-sm text-text-muted sm:flex-1">
           {shareUrl}
         </code>
         <div className="flex flex-wrap items-center gap-2">
@@ -155,7 +155,7 @@ export function EditHeader({
             target="_blank"
             className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border-strong px-3 py-1.5 text-xs text-text-muted hover:border-accent hover:text-text"
           >
-            View public
+            Open original
             <ExternalLink className="h-3.5 w-3.5" />
           </Link>
         </div>
