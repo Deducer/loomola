@@ -38,7 +38,7 @@ export async function upsertView(params: {
 /**
  * Lazily creates the view row (with empty UA summary) if missing, then
  * updates max_watched_sec (only raising it) and increments watched_seconds
- * by 5 — one beacon pulse's worth of time.
+ * by 30 for older tabs still sending a fixed interval heartbeat.
  */
 export async function updateProgress(params: {
   mediaObjectId: string;
@@ -51,13 +51,13 @@ export async function updateProgress(params: {
       mediaObjectId: params.mediaObjectId,
       viewerIpHash: params.visitorHash,
       maxWatchedSec: String(params.currentTimeSec),
-      watchedSeconds: "5",
+      watchedSeconds: "30",
     })
     .onConflictDoUpdate({
       target: [views.mediaObjectId, views.viewerIpHash],
       set: {
         maxWatchedSec: sql`GREATEST(${views.maxWatchedSec}, ${String(params.currentTimeSec)}::numeric)`,
-        watchedSeconds: sql`${views.watchedSeconds} + 5`,
+        watchedSeconds: sql`${views.watchedSeconds} + 30`,
         updatedAt: sql`now()`,
       },
     });

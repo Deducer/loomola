@@ -34,6 +34,7 @@ export const DEFAULT_USER_PREFERENCES = {
   meetingDetectionEnabled: true,
   floatingRecordingIndicatorEnabled: true,
   notifyFirstView: true,
+  notifyCompletion: false,
   notifyComments: true,
   notifyMarketing: false,
 } as const;
@@ -62,6 +63,7 @@ export const userPreferencesPatchSchema = z
     meetingDetectionEnabled: z.boolean().optional(),
     floatingRecordingIndicatorEnabled: z.boolean().optional(),
     notifyFirstView: z.boolean().optional(),
+    notifyCompletion: z.boolean().optional(),
     notifyComments: z.boolean().optional(),
     notifyMarketing: z.boolean().optional(),
   })

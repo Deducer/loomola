@@ -49,6 +49,7 @@ RUN npx esbuild scripts/migrate.ts \
 # Runtime
 ############
 FROM base AS runtime
+RUN apk add --no-cache tesseract-ocr tesseract-ocr-data-eng
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0

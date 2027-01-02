@@ -1,3 +1,4 @@
+import { screenCheck, reviewText } from "./privacy";
 import { and, eq, isNull } from "drizzle-orm";
 import { tmpdir } from "node:os";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -73,14 +74,29 @@ export async function runDelivery(id: string) {
       file,
       jpg,
     );
+    const privacy = await screenCheck(file, dir, scan.duration);
     await uploadFile(key, file, "video/mp4");
     await uploadFile(poster, jpg, "image/jpeg");
     const text = settings.generateText
       ? await freshText(key)
       : { transcript: "", summary: "" };
+    privacy.findings.push(
+      ...reviewText({
+        Title: settings.title,
+        Introduction: settings.intro,
+        Button: settings.button
+          ? settings.button.label + " " + settings.button.url
+          : "",
+        Transcript: text.transcript,
+        Summary: text.summary,
+      }),
+    );
     await db
       .update(deliveries)
-      .set({ state: "draft", result: { ...scan, ...text, key, poster } })
+      .set({
+        state: "draft",
+        result: { ...scan, ...text, key, poster, privacy },
+      })
       .where(pending);
   } catch {
     await db.update(deliveries).set({ state: "failed" }).where(pending);

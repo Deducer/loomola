@@ -191,6 +191,7 @@ export const userPreferences = pgTable("user_preferences", {
     .notNull()
     .default(true),
   notifyFirstView: boolean("notify_first_view").notNull().default(true),
+  notifyCompletion: boolean("notify_completion").notNull().default(false),
   notifyComments: boolean("notify_comments").notNull().default(true),
   notifyMarketing: boolean("notify_marketing").notNull().default(false),
   // "admin" can invite/revoke users; "member" is everything else. The first
@@ -878,6 +879,7 @@ export const meetingAgendas = pgTable("meeting_agendas", {
 import type { DeliverySettings, RenderResult } from "../lib/delivery/model";
 
 export const deliveries = pgTable("client_deliveries", {
+  libraryId: uuid("library_id"),
   id: uuid("id").primaryKey().defaultRandom(),
   recordingId: uuid("recording_id").notNull().references(() => mediaObjects.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -887,7 +889,7 @@ export const deliveries = pgTable("client_deliveries", {
   feedback: boolean("feedback").notNull(),
   settings: jsonb("settings").$type<DeliverySettings>().notNull(),
   result: jsonb("result").$type<RenderResult>(),
-}, t => [index("delivery_recording").on(t.recordingId,t.createdAt)]);
+}, t => [index("library_members").on(t.libraryId).where(sql`${t.libraryId} is not null`), index("delivery_recording").on(t.recordingId,t.createdAt)]);
 
 export const deliveryAccess = pgTable("delivery_access", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -907,3 +909,24 @@ export const deliveryMessages = pgTable("delivery_messages", {
   atSec: doublePrecision("at_sec").notNull(),
   body: text("body").notNull(),
 }, t => [index("delivery_thread").on(t.deliveryId,t.createdAt)]);
+
+export const playbackVisits = pgTable("playback_visits", {
+  id: uuid("id").primaryKey(),
+  recordingId: uuid("recording_id").notNull().references(() => mediaObjects.id, {onDelete:"cascade"}),
+  deliveryId: uuid("delivery_id").references(() => deliveries.id, {onDelete:"cascade"}),
+  viewer: text("viewer").notNull(),
+  sequence: integer("sequence").notNull(),
+  startedAt: timestamp("started_at",{withTimezone:true}).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at",{withTimezone:true}).notNull().defaultNow(),
+  ranges: jsonb("ranges").$type<[number, number][]>().notNull(),
+  start: doublePrecision("start_sec").notNull(),
+  end: doublePrecision("end_sec").notNull(),
+  position: doublePrecision("position").notNull(),
+  seconds: doublePrecision("seconds").notNull(),
+  elapsed: doublePrecision("elapsed").notNull(),
+  clicks: integer("clicks").notNull(),
+  completed: boolean("completed").notNull().default(false),
+}, t => [
+  index("visits_by_recording").on(t.recordingId,t.updatedAt),
+  index("visits_by_copy").on(t.deliveryId,t.viewer),
+]);

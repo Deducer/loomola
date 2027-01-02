@@ -1,3 +1,4 @@
+import { PlaybackActivity } from "@/components/edit/playback-activity";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, BarChart3, Download, Scissors } from "lucide-react";
@@ -213,6 +214,7 @@ export default async function EditRecordingPage({
               brand={rec.brand && { name: rec.brand.name, ctaLabel: rec.brand.ctaLabel, ctaUrl: rec.brand.ctaUrl }}
             />
           )}
+          {rec.type === "video" && isReady && <PlaybackActivity recordingId={rec.id} slug={rec.slug} />}
           <EditShell
             stickyPreview={false}
             header={

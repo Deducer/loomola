@@ -36,6 +36,7 @@ export const requestSchema = z
     days: z.number().int().min(1).max(90),
     recipient: z.string().trim().email().max(254).toLowerCase().nullable(),
     feedback: z.boolean(),
+    library: z.boolean().optional(),
     generateText: z.boolean(),
     button: z
       .object({
@@ -51,13 +52,16 @@ export const requestSchema = z
     end: z.number().positive().finite(),
   })
   .strict()
-  .refine((v) => v.start < v.end && (!!v.recipient || !v.feedback));
+  .refine(
+    (v) => v.start < v.end && (!!v.recipient || (!v.feedback && !v.library)),
+  );
 
 export type DeliverySettings = Omit<
   z.infer<typeof requestSchema>,
-  "recipient" | "feedback" | "days" | "cut"
+  "recipient" | "feedback" | "days" | "cut" | "library"
 > & {
   source: string;
+  brandId?: string;
   brand: {
     name: string;
     accent: string;
@@ -72,6 +76,7 @@ export type RenderResult = {
   poster: string;
   duration: number;
   checks: Finding[];
+  privacy?: { findings: Finding[]; samples: number; partial: boolean };
   transcript: string;
   summary: string;
 };

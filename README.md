@@ -35,6 +35,26 @@ Use **Preview and publish** to check the result, including any flagged stills, s
 
 Self-hosting requires migration 0048, the queue worker, FFmpeg with libx264 and ffprobe. Named access needs the existing Mailgun, visitor salt and viewer unlock configuration. Optional generated text uses Deepgram and the configured language model. Serve over HTTPS.
 
+### Follow up on shared videos
+
+Open **Viewer activity** on the edit page for the original and its client copies. Select a timestamp to revisit a stopping point, or expand **Visit history** to see returns and next-step clicks. The activity panel includes up to 500 recent visits. It groups named copies by verified email for that copy and uses a pseudonymous visitor hash for open links. Someone with access to a mailbox may be using it on another person's behalf.
+
+- Coverage combines sections actually played. Watch time measures playback time, while replay time counts repeated footage. A completed video needs at least 95% coverage and playback near the end. Playback does not establish attention. Skips, blocked requests and closing a device abruptly can leave incomplete results.
+- The visitor sees a disclosure. Owner previews are excluded. Earlier aggregate view counts remain available. Detailed visit history starts after the upgrade. Activity is stored on the server until the recording or copy is purged.
+- **Settings → Notifications** controls first-play and completion emails to the owner. Completion alerts start off. Existing first-view preferences still apply.
+
+### Review private details before publication
+
+New client drafts check the title, introduction, next step, optional generated text and sampled video frames. A local Tesseract process reads English text from up to 91 frames roughly four seconds apart, or farther apart on long videos. The draft stores the warning category and timestamp without retaining the extracted frame text. Screenshots are temporary. The optional transcript and summary retain their own content as before. A warning or incomplete scan requires the owner to confirm review before publishing.
+
+The check can miss brief appearances, small text and spoken information. It does not redact anything. Review the whole cut, remove any private details and prepare a replacement draft if needed. The Docker image includes Tesseract and English data. For a manual installation, provide `tesseract` with the `eng` language.
+
+### Give a client a private library
+
+Choose **One verified email** and tick **Include in the private library** when preparing each new copy. Publish the reviewed draft, then choose **Copy library link**. The library groups published copies for the same owner, recipient and brand at creation. Unbranded copies use a separate group. A library link stays stable for that group, so future additions will appear there. No existing copy joins automatically.
+
+Each member retains its own expiry and revocation controls. A single verification grants access to that library while the verified session and the copy used to verify remain valid. Other copies require their own verification. A library with no available videos displays an unavailable message. Install migrations 0049 and 0050 for analytics and libraries.
+
 ## Why this vs. the alternatives
 
 | | Loom | Granola | [Cap](https://github.com/CapSoftware/Cap) | **Loomola** |

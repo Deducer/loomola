@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { Tracking } from "@/components/viewer/tracking";
+import { useCallback, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CopyLinkButton } from "@/components/share/copy-link-button";
 import { time, type Reply, type Finding } from "@/lib/delivery/model";
@@ -15,7 +16,13 @@ async function submit(url: string, body: unknown, method = "POST") {
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
 }
-export function Verify({ id }: { id: string }) {
+export function Verify({
+  id,
+  library = false,
+}: {
+  id: string;
+  library?: boolean;
+}) {
   const [challenge, set] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -23,7 +30,11 @@ export function Verify({ id }: { id: string }) {
     <main className="mx-auto max-w-sm px-5 pt-[16vh]">
       <LockKeyhole size={24} className="mb-5 text-text-muted" />
       <h1 className="text-2xl font-semibold tracking-tight">
-        {challenge ? "Check your inbox" : "Private video"}
+        {challenge
+          ? "Check your inbox"
+          : library
+            ? "Private video library"
+            : "Private video"}
       </h1>
       <p className="mt-3 text-sm leading-6 text-text-muted">
         {challenge
@@ -103,8 +114,10 @@ type Props = {
   admin: {
     recording: string;
     recipient: string | null;
+    library: boolean;
     expires: string;
     checks: Finding[];
+    privacy?: { findings: Finding[]; samples: number; partial: boolean };
   } | null;
 };
 export function Player({
@@ -116,7 +129,9 @@ export function Player({
   initial,
   admin,
 }: Props) {
+  const [reviewed, acknowledge] = useState(false);
   const player = useRef<HTMLVideoElement>(null);
+  const getVideo = useCallback(() => player.current, []);
   const composer = useRef<HTMLTextAreaElement>(null);
   const [items, setItems] = useState(initial);
   const [reply, to] = useState<Reply | null>(null);
@@ -148,20 +163,23 @@ export function Player({
             <div className="min-w-0">
               <strong>{draft ? "Private preview" : "Published copy"}</strong>
               <p className="break-words text-text-muted">
-                {admin.recipient ?? "Anyone with this link"} · Expires{" "}
+                {admin.recipient ?? "Anyone with this link"}
+                {admin.library ? " · Private library" : ""} · Expires{" "}
                 {new Date(admin.expires).toLocaleDateString()} · Comments{" "}
                 {feedback ? "on" : "off"}
               </p>
             </div>
             {draft ? (
               <Button
-                disabled={busy}
+                disabled={
+                  busy || (!!admin.privacy?.findings.length && !reviewed)
+                }
                 onClick={async () => {
                   setBusy(true);
                   try {
                     await submit(
                       "/api/recordings/" + admin.recording + "/deliveries",
-                      { id, action: "publish" },
+                      { id, action: "publish", reviewed },
                       "PATCH",
                     );
                     window.location.reload();
@@ -182,6 +200,46 @@ export function Player({
           <p className="text-xs text-text-muted">
             Only you see this panel. Publishing does not send an email.
           </p>
+          {admin.privacy && (
+            <section className="space-y-2 border-y border-border py-3">
+              <strong>
+                {admin.privacy.findings.length
+                  ? "Review before sharing"
+                  : "No sensitive details flagged"}
+              </strong>
+              <p className="text-xs text-text-muted">
+                Checked draft text and {admin.privacy.samples} sampled frames.
+                Brief appearances and spoken details can be missed. Play the cut
+                through.
+              </p>
+              <div className="max-h-44 overflow-auto">
+                {admin.privacy.findings.map((item, i) =>
+                  item.detail.startsWith("Screen ·") ? (
+                    <button
+                      className="block py-1 text-left hover:underline"
+                      key={i}
+                      onClick={() => jump(item.at)}
+                    >
+                      <span className="mr-2 font-mono">{time(item.at)}</span>
+                      {item.detail}
+                    </button>
+                  ) : (
+                    <p key={i}>{item.detail}</p>
+                  ),
+                )}
+              </div>
+              {draft && admin.privacy.findings.length > 0 && (
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={reviewed}
+                    onChange={(e) => acknowledge(e.target.checked)}
+                  />
+                  I reviewed these warnings and want to share this cut.
+                </label>
+              )}
+            </section>
+          )}
           <details>
             <summary className="cursor-pointer font-medium">
               {admin.checks.length
@@ -222,6 +280,15 @@ export function Player({
         preload="metadata"
         src={api + "/movie"}
         poster={api + "/poster"}
+        onLoadedMetadata={(e) => {
+          if (!isOwner) return;
+          const match = location.hash.match(/^#t=(\d+(?:\.\d+)?)$/);
+          if (match)
+            e.currentTarget.currentTime = Math.min(
+              Number(match[1]),
+              e.currentTarget.duration,
+            );
+        }}
         onTimeUpdate={(e) => seek(e.currentTarget.currentTime)}
         onError={() =>
           setError(
@@ -229,6 +296,9 @@ export function Player({
           )
         }
       />
+      {!isOwner && !draft && (
+        <Tracking endpoint={api + "/progress"} getVideo={getVideo} />
+      )}
       {error && (
         <p className="mt-3 text-sm" role="alert">
           {error}

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
@@ -43,6 +44,7 @@ export async function GET(request: Request, ctx: Params) {
   const list = await db
     .select({
       id: deliveries.id,
+      libraryId: deliveries.libraryId,
       state: sql<string>`case when expires_at <= now() then 'expired' else state end`,
       expires: deliveries.expiresAt,
       recipient: deliveries.recipient,
@@ -65,7 +67,7 @@ export async function POST(request: Request, ctx: Params) {
   const input = requestSchema.safeParse(await request.json().catch(() => null));
   if (!input.success)
     return fail("Check the title, address, selection and button link.");
-  const { recipient, feedback, days, cut, ...settings } = input.data;
+  const { recipient, feedback, days, cut, library, ...settings } = input.data;
   const { rec, brand } = row;
   if (!recipient && rec.passwordHash)
     return fail("This recording requires a named recipient.");
@@ -80,29 +82,53 @@ export async function POST(request: Request, ctx: Params) {
     (cut?.end ?? settings.end) > Number(rec.durationSeconds) + 0.05
   )
     return fail("Selection changed. Refresh and check the saved trim.", 409);
-  const [copy] = await db
-    .insert(deliveries)
-    .values({
-      recordingId: rec.id,
-      recipient,
-      feedback,
-      expiresAt: new Date(Date.now() + days * 86400000),
-      settings: {
-        ...settings,
-        ...cut,
-        source: rec.r2CompositeKey,
-        brand: brand
-          ? {
-              name: brand.name,
-              accent: brand.accentColor,
-              darkKey: brand.logoR2KeyDark,
-              logoKey: brand.logoR2Key,
-              logo: brand.logoUrl,
-            }
-          : null,
-      },
-    })
-    .returning({ id: deliveries.id });
+  const brandId = brand?.id ?? "unbranded";
+  const [copy] = await db.transaction(async (tx) => {
+    let libraryId: string | null = null;
+    if (library && recipient) {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${rec.ownerId + recipient + brandId},0))`,
+      );
+      const [existing] = await tx
+        .select({ id: deliveries.libraryId })
+        .from(deliveries)
+        .innerJoin(mediaObjects, eq(mediaObjects.id, deliveries.recordingId))
+        .where(
+          and(
+            eq(mediaObjects.ownerId, rec.ownerId),
+            eq(deliveries.recipient, recipient),
+            sql`library_id is not null and settings->>'brandId'=${brandId}`,
+          ),
+        )
+        .limit(1);
+      libraryId = existing?.id ?? randomUUID();
+    }
+    return tx
+      .insert(deliveries)
+      .values({
+        recordingId: rec.id,
+        libraryId,
+        recipient,
+        feedback,
+        expiresAt: new Date(Date.now() + days * 86400000),
+        settings: {
+          ...settings,
+          ...cut,
+          source: rec.r2CompositeKey!,
+          brandId,
+          brand: brand
+            ? {
+                name: brand.name,
+                accent: brand.accentColor,
+                darkKey: brand.logoR2KeyDark,
+                logoKey: brand.logoR2Key,
+                logo: brand.logoUrl,
+              }
+            : null,
+        },
+      })
+      .returning({ id: deliveries.id });
+  });
   try {
     const boss = await getBoss();
     if (
@@ -130,7 +156,11 @@ export async function PATCH(request: Request, ctx: Params) {
   if (!request.headers.get("content-type")?.startsWith("application/json"))
     return fail("JSON required");
   const data = z
-    .object({ id: z.uuid(), action: z.enum(["publish", "revoke"]) })
+    .object({
+      id: z.uuid(),
+      action: z.enum(["publish", "revoke"]),
+      reviewed: z.boolean().optional(),
+    })
     .safeParse(await request.json().catch(() => null));
   if (!data.success) return fail("Invalid action");
   const publishing = data.data.action === "publish";
@@ -144,6 +174,9 @@ export async function PATCH(request: Request, ctx: Params) {
         publishing
           ? and(
               eq(deliveries.state, "draft"),
+              data.data.reviewed
+                ? undefined
+                : sql`coalesce(jsonb_array_length(result->'privacy'->'findings'),0)=0`,
               gt(deliveries.expiresAt, new Date()),
               row.rec.passwordHash ? sql`recipient is not null` : undefined,
             )

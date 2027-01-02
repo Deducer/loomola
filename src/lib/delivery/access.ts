@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { createHash, createHmac } from "node:crypto";
 import { z } from "zod";
 import { db } from "@/db";
@@ -42,14 +42,28 @@ export async function access(key: string) {
   if (!visible(copy.state, copy.expiresAt, isOwner)) return null;
   let allowed = isOwner || copy.recipient === null;
   if (!allowed) {
-    const token = (await cookies()).get(cookieName(key))?.value;
+    const token = (await cookies()).get(
+      cookieName(copy.libraryId ?? key),
+    )?.value;
     if (token) {
       const [session] = await db
         .select({ id: deliveryAccess.id })
         .from(deliveryAccess)
+        .innerJoin(deliveries, eq(deliveries.id, deliveryAccess.deliveryId))
+        .innerJoin(mediaObjects, eq(mediaObjects.id, deliveries.recordingId))
         .where(
           and(
-            eq(deliveryAccess.deliveryId, key),
+            copy.libraryId && copy.recipient
+              ? and(
+                  eq(deliveries.libraryId, copy.libraryId),
+                  eq(deliveries.recipient, copy.recipient),
+                  eq(mediaObjects.ownerId, owner),
+                  isNull(mediaObjects.deletedAt),
+                  eq(deliveries.state, "live"),
+                  gt(deliveries.expiresAt, new Date()),
+                  sql`settings->>'brandId'=${copy.settings.brandId}`,
+                )
+              : eq(deliveryAccess.deliveryId, key),
             eq(deliveryAccess.verified, true),
             eq(deliveryAccess.proof, digest(token)),
             gt(deliveryAccess.expiresAt, new Date()),

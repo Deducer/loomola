@@ -10,6 +10,10 @@ for the curated notes.
 
 ### Added
 
+- **Viewer activity.** View play coverage, repeat visits, last playback positions, next-step clicks and optional completion notifications. Fixed the previous five-second credit per thirty-second heartbeat. Requires migration `0049`.
+- **Sensitive information review.** New client copies scan draft text and sampled frames for possible private information before publishing. The runtime image includes English Tesseract.
+- **Private libraries.** Include selected video copies in a branded library for one verified email. Existing shares are excluded. Requires migration `0050`.
+
 - **Client copies.** Prepare a private draft with a separate filmstrip selection, branded player, new poster, optional fresh transcript and summary, and checks for silence, still frames and audio/video timing. Publish an expiring view-only or email-verified link and revoke it independently. Verified viewers can leave timestamped comments and replies when enabled. Requires migration `0048`.
 - **Recipient preview.** Owners can inspect the original visitor layout without adding a view. Existing links and permissions remain unchanged.
 

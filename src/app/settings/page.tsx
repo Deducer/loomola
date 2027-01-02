@@ -31,6 +31,7 @@ export default async function SettingsPage() {
           floatingRecordingIndicatorEnabled:
             preferences.floatingRecordingIndicatorEnabled,
           notifyFirstView: preferences.notifyFirstView,
+          notifyCompletion: preferences.notifyCompletion,
           notifyComments: preferences.notifyComments,
         }}
       />

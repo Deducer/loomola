@@ -1,3 +1,4 @@
+import { isUnlockedForStack } from "@/lib/viewer/stack-unlock";
 import { NextResponse } from "next/server";
 import { getRecordingRefBySlug } from "@/db/queries/recordings";
 import { upsertView } from "@/db/queries/views";
@@ -44,6 +45,8 @@ export async function POST(
   if (user && user.id === rec.ownerId) {
     return NextResponse.json({ ok: true, skipped: "owner" });
   }
+
+  if (!(await isUnlockedForStack(slug, rec))) return new Response(null, { status: 404 });
 
   const visitorHash = hashVisitor(request);
   const ua = (request.headers.get("user-agent") ?? "").slice(0, 120);

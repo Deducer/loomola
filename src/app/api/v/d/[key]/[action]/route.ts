@@ -1,3 +1,4 @@
+import { recordActivity } from "@/lib/activity/record";
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -81,8 +82,22 @@ export async function POST(req: Request, ctx: Params) {
   const { key, action } = await ctx.params;
   if (!req.headers.get("content-type")?.startsWith("application/json"))
     return deny(415);
-  if (!["request", "verify", "comments"].includes(action)) return deny();
+  if (!["request", "verify", "comments", "progress"].includes(action))
+    return deny();
   const a = await access(key);
+  if (action === "progress") {
+    if (!a?.allowed || a.isOwner || a.copy.state !== "live" || !a.copy.result)
+      return deny();
+    return recordActivity(req, await req.json().catch(() => null), {
+      title: a.copy.settings.title,
+      recordingId: a.copy.recordingId,
+      deliveryId: key,
+      owner: a.owner,
+      verified: !!a.copy.recipient,
+      start: 0,
+      end: a.copy.result.duration,
+    });
+  }
   if (!a || a.copy.state !== "live" || !a.copy.recipient || !a.copy.result)
     return deny();
   const input = await req.json().catch(() => null);
@@ -112,14 +127,12 @@ export async function POST(req: Request, ctx: Params) {
         .where(
           and(eq(tokens.deliveryId, key), lt(tokens.expiresAt, new Date())),
         );
-      await db
-        .insert(tokens)
-        .values({
-          id: challenge,
-          deliveryId: key,
-          proof: proof(key, challenge, code),
-          expiresAt: new Date(Date.now() + 600000),
-        });
+      await db.insert(tokens).values({
+        id: challenge,
+        deliveryId: key,
+        proof: proof(key, challenge, code),
+        expiresAt: new Date(Date.now() + 600000),
+      });
       const text =
         "Your video access code is " +
         code +
@@ -172,7 +185,7 @@ export async function POST(req: Request, ctx: Params) {
     });
     if (!ok) return deny(403);
     const res = json({ ok });
-    res.cookies.set(cookieName(key), secret, {
+    res.cookies.set(cookieName(a.copy.libraryId ?? key), secret, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
@@ -204,15 +217,13 @@ export async function POST(req: Request, ctx: Params) {
     if (!root || root.parent) return deny(400);
     at = root.at;
   }
-  await db
-    .insert(notes)
-    .values({
-      deliveryId: key,
-      body,
-      atSec: at,
-      fromOwner: a.isOwner,
-      parentId,
-    });
+  await db.insert(notes).values({
+    deliveryId: key,
+    body,
+    atSec: at,
+    fromOwner: a.isOwner,
+    parentId,
+  });
   if (!a.isOwner)
     void notifyOwner(a.owner, key).catch(() =>
       console.warn("Feedback notification unavailable"),

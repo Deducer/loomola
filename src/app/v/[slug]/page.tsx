@@ -656,6 +656,7 @@ function BrandHeader({
           <ViewerThemeToggle />
           {ctaActive && (
             <a
+              data-video-next=""
               href={brand!.ctaUrl!}
               target="_blank"
               rel="noopener noreferrer"

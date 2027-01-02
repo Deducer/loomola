@@ -51,6 +51,7 @@ export default async function Delivery({
           ))}
         {button && (
           <a
+            data-video-next=""
             href={button.url}
             target="_blank"
             rel="noreferrer"
@@ -60,6 +61,14 @@ export default async function Delivery({
           </a>
         )}
       </header>
+      {copy.libraryId && copy.state === "live" && (
+        <a
+          href={"/v/library/" + copy.libraryId}
+          className="mb-4 inline-block text-sm text-text-muted underline"
+        >
+          Video library
+        </a>
+      )}
       <h1 className="break-words text-2xl font-semibold leading-tight tracking-tight sm:text-4xl">
         {settings.title}
       </h1>
@@ -80,8 +89,10 @@ export default async function Delivery({
             ? {
                 recording: copy.recordingId,
                 recipient: copy.recipient,
+                library: !!copy.libraryId,
                 expires: copy.expiresAt.toISOString(),
                 checks,
+                privacy: grant.copy.result.privacy,
               }
             : null
         }

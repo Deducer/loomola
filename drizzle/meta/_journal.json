@@ -344,6 +344,20 @@
       "when": 1798844400000,
       "tag": "0048_client_deliveries",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798857000000,
+      "tag": "0049_playback_activity",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798857100000,
+      "tag": "0050_private_library",
+      "breakpoints": true
     }
   ]
 }

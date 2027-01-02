@@ -28,6 +28,7 @@ type PreferencesView = {
   meetingDetectionEnabled: boolean;
   floatingRecordingIndicatorEnabled: boolean;
   notifyFirstView: boolean;
+  notifyCompletion: boolean;
   notifyComments: boolean;
 };
 
@@ -70,6 +71,7 @@ export function SettingsPreferencesClient({ email, preferences }: Props) {
           floatingRecordingIndicatorEnabled:
             data.preferences.floatingRecordingIndicatorEnabled,
           notifyFirstView: data.preferences.notifyFirstView,
+          notifyCompletion: data.preferences.notifyCompletion,
           notifyComments: data.preferences.notifyComments,
         });
       } catch {
@@ -160,10 +162,17 @@ export function SettingsPreferencesClient({ email, preferences }: Props) {
         <SettingsSection id="notifications" title="Notifications">
           <ToggleRow
             title="First view emails"
-            description="Email when a new visitor opens a shared recording."
+            description="Email when a visitor first plays a video or client copy."
             checked={prefs.notifyFirstView}
             disabled={disabled}
             onChange={(checked) => patch({ notifyFirstView: checked })}
+          />
+          <ToggleRow
+            title="Completion emails"
+            description="Email once when a viewer has played at least 95% and reached the end."
+            checked={prefs.notifyCompletion}
+            disabled={disabled}
+            onChange={(checked) => patch({ notifyCompletion: checked })}
           />
           <ToggleRow
             title="Comment emails"

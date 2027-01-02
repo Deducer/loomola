@@ -13,6 +13,7 @@ type Item = {
   id: string;
   title: string;
   recipient: string | null;
+  libraryId: string | null;
   state: string;
   feedback: boolean;
   expires: string;
@@ -127,6 +128,7 @@ export function ClientDeliveries({
                 recipient: named ? f.get("recipient") : null,
                 days: Number(f.get("days")),
                 feedback: named && feedback,
+                library: named && f.has("library"),
                 generateText: f.has("generateText"),
                 button: button
                   ? { label: f.get("label"), url: f.get("url") }
@@ -221,6 +223,16 @@ export function ClientDeliveries({
                     onChange={(e) => setFeedback(e.target.checked)}
                   />
                   Allow private comments and replies
+                </label>
+                <label className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    name="library"
+                    key={preset}
+                    className="mt-1"
+                  />
+                  Include in the private library for this email and brand. One
+                  verification opens all published copies in that library.
                 </label>
               </>
             ) : (
@@ -358,6 +370,23 @@ export function ClientDeliveries({
                       </a>
                     )}
                     {status === "live" && <CopyLinkButton url={url} absolute />}
+                    {status === "live" && item.libraryId && (
+                      <>
+                        <a
+                          href={"/v/library/" + item.libraryId}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline"
+                        >
+                          Open library
+                        </a>
+                        <CopyLinkButton
+                          label="Copy library link"
+                          url={"/v/library/" + item.libraryId}
+                          absolute
+                        />
+                      </>
+                    )}
                     {["live", "draft", "rendering"].includes(status) &&
                       (confirm === item.id ? (
                         <>

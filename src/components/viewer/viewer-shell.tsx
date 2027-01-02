@@ -158,6 +158,7 @@ export function ViewerShell({
     playerRef.current?.seek(sec);
   }, []);
 
+  const getVideo = useCallback(() => playerRef.current?.getVideoElement() ?? null, []);
   const getCurrentTime = useCallback(() => {
     return playerRef.current?.getCurrentTime() ?? 0;
   }, []);
@@ -391,11 +392,7 @@ export function ViewerShell({
         mainPlayer()
       )}
       {!isOwner && !previewOnly && (
-        <Tracking
-          slug={slug}
-          isPlaying={isPlaying}
-          getCurrentTime={getCurrentTime}
-        />
+        <Tracking key={slug} endpoint={`/api/v/${slug}/progress`} getVideo={getVideo} />
       )}
       {afterPlayer}
     </>

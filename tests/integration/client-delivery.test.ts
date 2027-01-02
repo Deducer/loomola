@@ -10,10 +10,15 @@ import {
 } from "@/app/api/recordings/[id]/deliveries/route";
 import { GET as read, POST as act } from "@/app/api/v/d/[key]/[action]/route";
 import { access, cookieName } from "@/lib/delivery/access";
+import { library } from "@/lib/delivery/library";
+import { GET as activity } from "@/app/api/recordings/[id]/activity/route";
+import { POST as progress } from "@/app/api/v/[slug]/progress/route";
+import { views } from "@/db/schema";
 import { runDelivery } from "@/lib/delivery/job";
 
 const mock = vi.hoisted(() => ({
   email: vi.fn(),
+  alerts: false,
   session: new Map<string, string>(),
   user: "",
   files: vi.fn(),
@@ -39,11 +44,30 @@ vi.mock("@/lib/r2/presigned-get", () => ({
   presignGet: async (key: string) => "https://example.invalid/" + key,
 }));
 vi.mock("@/lib/r2/upload-bytes", () => ({ uploadFile: mock.files }));
+vi.mock("@/lib/delivery/privacy", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/delivery/privacy")>()),
+  screenCheck: async () => ({ samples: 2, partial: false, findings: [] }),
+}));
 vi.mock("@/lib/delivery/render", () => ({
   renderCut: async () => ({ duration: 4, checks: [] }),
 }));
 vi.mock("@/db/queries/user-preferences", () => ({
-  getUserPreferences: async () => ({ notifyComments: false }),
+  getUserPreferences: async () => ({
+    notifyComments: false,
+    notifyFirstView: mock.alerts,
+    notifyCompletion: mock.alerts,
+  }),
+}));
+vi.mock("@/lib/supabase/service", () => ({
+  getSupabaseService: () => ({
+    auth: {
+      admin: {
+        getUserById: async () => ({
+          data: { user: { email: "owner@example.test" } },
+        }),
+      },
+    },
+  }),
 }));
 
 const url = process.env.DELIVERY_TEST_URL;
@@ -53,6 +77,7 @@ describe.skipIf(!url)("private copies on isolated Postgres", () => {
     ctx = { params: Promise.resolve({ id }) };
   let owner: string;
   const base = {
+    library: false,
     cut: { start: 2, end: 4 },
     start: 1,
     end: 5,
@@ -62,7 +87,7 @@ describe.skipIf(!url)("private copies on isolated Postgres", () => {
     button: null,
     generateText: false,
     days: 14,
-    recipient: "reader@example.test",
+    recipient: `reader-${randomUUID()}@example.test`,
     feedback: true,
   };
   const req = (body: unknown = {}) =>
@@ -196,6 +221,167 @@ describe.skipIf(!url)("private copies on isolated Postgres", () => {
     mock.user = "";
     expect(await access(key)).toBeNull();
     expect((await post("comments", root)).status).toBe(404);
+  });
+  it("requires explicit review of flagged text before publication", async () => {
+    const key = await draft({ ...base, intro: "Contact demo@example.test" });
+    const attempt = (reviewed: boolean) =>
+      change(req({ id: key, action: "publish", reviewed }), ctx);
+    expect((await attempt(false)).status).toBe(409);
+    expect((await attempt(true)).status).toBe(200);
+  });
+  it("tracks replay and clips coverage to the saved interval without double counting retries", async () => {
+    const visit = randomUUID();
+    const event = {
+      id: visit,
+      sequence: 2,
+      position: 4,
+      seconds: 5,
+      elapsed: 4,
+      clicks: 1,
+      ranges: [
+        [0, 2],
+        [3, 4],
+      ],
+    };
+    const post = (data: unknown) =>
+      progress(req(data), { params: Promise.resolve({ slug }) });
+    mock.user = owner;
+    await post(event);
+    expect((await (await activity(req(), ctx)).json()).rows).toHaveLength(0);
+    mock.user = "";
+    await Promise.all([post(event), post(event)]);
+    await post({ ...event, sequence: 1, seconds: 1, elapsed: 1, position: 2 });
+    const [v] = await db
+      .select()
+      .from(views)
+      .where(eq(views.mediaObjectId, id));
+    expect(Number(v.watchedSeconds)).toBe(4);
+    await post({
+      ...event,
+      id: randomUUID(),
+      sequence: 1,
+      ranges: [[2, 5]],
+      seconds: 3,
+      elapsed: 3,
+      position: 5,
+      clicks: 0,
+    });
+    mock.user = randomUUID();
+    expect((await activity(req(), ctx)).status).toBe(404);
+    mock.user = owner;
+    const [row] = (await (await activity(req(), ctx)).json()).rows;
+    expect(row).toMatchObject({
+      recipient: null,
+      completed: true,
+      coverage: [[1, 5]],
+      seconds: 8,
+    });
+    expect(row.visits).toHaveLength(2);
+    expect(row.visits[1]).toMatchObject({ position: 4, elapsed: 4, clicks: 1 });
+  });
+  it("notifies only the owner once at first play and completion and respects opt-out", async () => {
+    const notifications = () =>
+      mock.email.mock.calls
+        .map(([m]) => m)
+        .filter((m) => m.to === "owner@example.test")
+        .map((m) => m.subject);
+    expect(notifications()).toEqual([]);
+    const send = async (alerts: boolean) => {
+      const key = await draft({ ...base, recipient: null, feedback: false });
+      expect(
+        (await change(req({ id: key, action: "publish" }), ctx)).status,
+      ).toBe(200);
+      mock.user = "";
+      mock.alerts = alerts;
+      const visit = randomUUID();
+      for (const t of [1, 1, 4, 4]) {
+        const body = {
+          id: visit,
+          sequence: t,
+          position: t,
+          elapsed: t,
+          seconds: t,
+          clicks: 0,
+          ranges: [[0, t]],
+        };
+        expect((await act(req(body), route(key, "progress"))).status).toBe(204);
+      }
+    };
+    await send(false);
+    expect(notifications()).toEqual([]);
+    try {
+      await send(true);
+      await vi.waitFor(() =>
+        expect(notifications().sort()).toEqual([
+          "A viewer finished “New title”",
+          "A viewer started “New title”",
+        ]),
+      );
+    } finally {
+      mock.alerts = false;
+    }
+  });
+  it("shares a verified session only across live copies for the same recipient in the same library", async () => {
+    const input = { ...base, library: true };
+    const first = await draft(input),
+      second = await draft(input),
+      hidden = await draft(input);
+    const other = await draft({
+      ...input,
+      recipient: "different@example.test",
+    });
+    const separate = await draft();
+    for (const key of [first, second, other, separate])
+      expect(
+        (await change(req({ id: key, action: "publish" }), ctx)).status,
+      ).toBe(200);
+    const group = (await access(first))!.copy.libraryId!;
+    expect((await access(other))?.copy.libraryId).not.toBe(group);
+    expect((await access(separate))?.copy.libraryId).toBeNull();
+    const event = {
+      id: randomUUID(),
+      sequence: 1,
+      position: 2,
+      seconds: 2,
+      elapsed: 2,
+      clicks: 0,
+      ranges: [[0, 2]],
+    };
+    const record = () => act(req(event), route(second, "progress"));
+    expect((await record()).status).toBe(404);
+    mock.user = "";
+    expect(await library(group)).toHaveProperty("verify");
+    expect((await record()).status).toBe(404);
+    const post = (action: string, data: unknown) =>
+      act(req(data), route(first, action));
+    const { challenge } = await (
+      await post("request", { email: input.recipient })
+    ).json();
+    const code = mock.email.mock.calls.at(-1)![0].text.match(/\d{6}/)[0];
+    const res = await post("verify", { code, challenge });
+    mock.session.set(
+      cookieName(group),
+      res.headers.get("set-cookie")!.split(";")[0].split("=")[1],
+    );
+    const found = await library(group);
+    expect(found?.items?.map((item) => item.id).sort()).toEqual(
+      [first, second].sort(),
+    );
+    expect((await access(other))?.allowed).toBe(false);
+    expect((await access(separate))?.allowed).toBe(false);
+    expect(await access(hidden)).toBeNull();
+    expect((await record()).status).toBe(204);
+    mock.user = owner;
+    const rows = (await (await activity(req(), ctx)).json()).rows;
+    expect(
+      rows.find((r: { deliveryId: string }) => r.deliveryId === second)
+        .recipient,
+    ).toBe(input.recipient);
+    await change(req({ id: first, action: "revoke" }), ctx);
+    mock.user = "";
+    expect((await access(second))?.allowed).toBe(false);
+    expect((await record()).status).toBe(404);
+    expect(await access(first)).toBeNull();
   });
   it("turns off discussion on open links and honors expiry and trash", async () => {
     const key = await draft({ ...base, recipient: null, feedback: false });
