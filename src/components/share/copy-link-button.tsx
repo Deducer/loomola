@@ -8,9 +8,13 @@ import { cn } from "@/lib/cn";
 export function CopyLinkButton({
   url,
   className,
+  absolute = false,
+  label = "Copy link",
 }: {
   url: string;
   className?: string;
+  absolute?: boolean;
+  label?: string;
 }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -20,7 +24,7 @@ export function CopyLinkButton({
       size="sm"
       onClick={async () => {
         try {
-          await navigator.clipboard.writeText(url);
+          await navigator.clipboard.writeText(absolute ? new URL(url, window.location.origin).href : url);
           setCopied(true);
           setTimeout(() => setCopied(false), 1800);
         } catch {
@@ -37,7 +41,7 @@ export function CopyLinkButton({
       ) : (
         <>
           <Copy className="h-3.5 w-3.5" />
-          Copy link
+          {label}
         </>
       )}
     </Button>

@@ -1,3 +1,4 @@
+import { DELIVERY_JOB, runDelivery } from "@/lib/delivery/job";
 import { PgBoss } from "pg-boss";
 import { listNotesNeedingSpeakerRecovery } from "@/db/queries/speaker-suggestion";
 import { TRANSCRIBE_JOB, runTranscribeJob, type TranscribeJobData } from "./jobs/transcribe";
@@ -134,6 +135,7 @@ async function init(): Promise<PgBoss> {
   await boss.createQueue(SUGGEST_FOLDER_JOB);
   await boss.createQueue(SUGGEST_SPEAKERS_JOB);
   await boss.createQueue(APPEND_CLIP_JOB);
+  await boss.createQueue(DELIVERY_JOB);
   await boss.createQueue(WATCHDOG_JOB);
   await boss.createQueue(PURGE_JOB);
   if (granolaEnabled) {
@@ -247,6 +249,13 @@ async function init(): Promise<PgBoss> {
     { ...WORKER_OPTIONS, batchSize: 1, localConcurrency: 1 },
     async (jobs) => {
       for (const job of jobs) await runHlsRenditionsJob(job.data, { signal: job.signal });
+    }
+  );
+  await boss.work<{ id: string }>(
+    DELIVERY_JOB,
+    { ...WORKER_OPTIONS, batchSize: 1, localConcurrency: 1 },
+    async (jobs) => {
+      for (const job of jobs) await runDelivery(job.data.id);
     }
   );
   await boss.work<AppendClipJobData>(APPEND_CLIP_JOB, WORKER_OPTIONS, async (jobs) => {

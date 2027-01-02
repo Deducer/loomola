@@ -111,13 +111,15 @@ export default async function SharePage({
   if (!rec) notFound();
 
   const user = await getOptionalAuthUser();
-  const isOwner = !!user && user.id === rec.ownerId;
+  const ownsRecording = !!user && user.id === rec.ownerId;
+  const preview = ownsRecording && query.preview === "1";
+  const isOwner = ownsRecording && !preview;
 
   const brand = rec.brand ?? null;
   const accent = brand?.accentColor ?? null;
 
   // One unlock covers every version in the stack (they share a password).
-  const unlocked = isOwner || (await isUnlockedForStack(slug, rec));
+  const unlocked = ownsRecording || (await isUnlockedForStack(slug, rec));
 
   if (!unlocked) {
     return (
@@ -139,7 +141,7 @@ export default async function SharePage({
   // component are readable in the page source. That covers the other versions
   // too (their titles, slugs and review status), so no switcher, ?v= or
   // ?compare=.
-  const clean = isCleanFor(rec, user);
+  const clean = isCleanFor(rec, preview ? null : user);
 
   // Version stack. ?v=N opens version N; ?compare=N puts version N beside
   // this one (this page's version is always the right-hand player, so the
@@ -251,6 +253,11 @@ export default async function SharePage({
         showCta={!isOwner}
       />
 
+      {preview && (
+        <div className="bg-bg-subtle px-4 py-2 text-center text-sm text-text-muted">
+          Recipient preview · {rec.passwordHash ? "Password required before playback" : "Anyone with the link"} · {clean ? "Comments hidden" : "Comments enabled"} · Views are not counted
+        </div>
+      )}
       {/* Title band — full-width tint, but the title + meta sit in the
           same centred container as the player below, so they line up
           with the player's left edge. The radial brand glow shines
@@ -354,6 +361,8 @@ export default async function SharePage({
             originalType={hls ? originalType : null}
             accentColor={playerAccent}
             playerOnly={clean}
+            previewOnly={preview}
+            showCommentForm={!preview}
             summary={clean ? null : rec.aiSummary}
             chapters={clean ? [] : (rec.aiChapters ?? [])}
             actionItems={isOwner ? (rec.aiActionItems ?? []) : []}

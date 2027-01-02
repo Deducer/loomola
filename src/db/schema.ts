@@ -874,3 +874,36 @@ export const meetingAgendas = pgTable("meeting_agendas", {
   recording: uniqueIndex("agenda_recording").on(t.mediaObjectId),
   upcoming: index("agenda_upcoming").on(t.ownerId, t.startsAt),
 })).enableRLS();
+
+import type { DeliverySettings, RenderResult } from "../lib/delivery/model";
+
+export const deliveries = pgTable("client_deliveries", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  recordingId: uuid("recording_id").notNull().references(() => mediaObjects.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  state: text("state").notNull().default("rendering"),
+  recipient: text("recipient"),
+  feedback: boolean("feedback").notNull(),
+  settings: jsonb("settings").$type<DeliverySettings>().notNull(),
+  result: jsonb("result").$type<RenderResult>(),
+}, t => [index("delivery_recording").on(t.recordingId,t.createdAt)]);
+
+export const deliveryAccess = pgTable("delivery_access", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  deliveryId: uuid("delivery_id").notNull().references(() => deliveries.id, { onDelete: "cascade" }),
+  proof: text("proof").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  verified: boolean("verified").notNull().default(false),
+}, t => [index("delivery_access_idx").on(t.deliveryId,t.expiresAt)]);
+
+export const deliveryMessages = pgTable("delivery_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  deliveryId: uuid("delivery_id").notNull().references(() => deliveries.id, { onDelete: "cascade" }),
+  parentId: uuid("parent_id").references(():AnyPgColumn => deliveryMessages.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  fromOwner: boolean("from_owner").notNull(),
+  atSec: doublePrecision("at_sec").notNull(),
+  body: text("body").notNull(),
+}, t => [index("delivery_thread").on(t.deliveryId,t.createdAt)]);

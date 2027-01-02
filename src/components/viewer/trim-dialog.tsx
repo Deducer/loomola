@@ -7,13 +7,14 @@ import { effectiveFps } from "@/lib/review/frames";
 import { formatTrimTime, trimPosition, type Cut, type TrimTarget } from "@/lib/viewer/trim-timeline";
 import { TrimTimeline } from "./trim-timeline";
 
-export function TrimDialog({ src, thumbnails, duration, fps, initial, saved, busy, error, cancel, save }: {
+export function TrimDialog({ src, thumbnails, duration, fps, initial, saved, busy, error, cancel, save, copyOnly = false }: {
   src: string;
   thumbnails: string | null;
   duration: number;
   fps: number | null;
   initial: Cut;
   saved: boolean;
+  copyOnly?: boolean;
   busy: boolean;
   error: string | null;
   cancel: () => void;
@@ -151,14 +152,14 @@ export function TrimDialog({ src, thumbnails, duration, fps, initial, saved, bus
           time={time} frame={frame} move={move} />
         <p className="text-xs text-text-muted">
           Drag the handles to keep a section. Use the arrow keys for fine adjustments.
-          Trimming changes playback only. The original file stays intact.
+          {copyOnly ? "This selection applies only to the new copy. Existing links stay unchanged." : "Trimming changes playback only. The original file stays intact."}
         </p>
         {(error || playError) && <p role="alert" className="text-sm text-destructive">{error || playError}</p>}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" disabled={busy} onClick={cancel}>Cancel</Button>
           <Button disabled={busy || !ready || (!changed && !(full && saved))}
             onClick={() => { video.current?.pause(); save(cut); }}>
-            {busy ? "Saving…" : full && saved ? "Remove trim" : "Save trim"}
+            {copyOnly ? "Use selection" : busy ? "Saving…" : full && saved ? "Remove trim" : "Save trim"}
           </Button>
         </div>
       </div>

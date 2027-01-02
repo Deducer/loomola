@@ -23,6 +23,18 @@ Choose **Preview** to play from the current position to the end of the selection
 
 Trimming is reversible. Full-length source files, transcripts and other generated content remain intact. To remove sensitive material, edit the source before uploading.
 
+### Share a separate client copy
+
+Open **Client copies** on a ready video's edit page. Choose Prospect demo, Client update or Training. Set the title, introduction, access, expiry and optional next step. Use **Trim this copy** to select a range without saving changes to the original. **Prepare private draft** re-encodes that range into a separate video and creates the poster from the new file. The optional transcript and summary use the new cut and send it to the configured transcription and AI services. They are off by default.
+
+Use **Preview and publish** to check the result, including any flagged stills, silence or audio/video timing differences. A static desktop or pause can be intentional. These checks can't verify lip sync or detect sensitive content. Choose **Publish link** when ready, then copy the new link. Publishing sends no invitation. **Preview as recipient** on the original link shows the visitor layout after any password check, without recording a view.
+
+- **One verified email** sends a ten-minute access code on request. A verified browser can return for up to 24 hours while the link is active. Optional private comments pause playback, attach the current time and support replies. The presenter can open the conversation from Client copies. Owner comment notifications honor the existing preference.
+- **Anyone with this link** permits forwarding and disables discussion. Password-protected sources require a named recipient for new copies.
+- **Revoke** closes the copy to new requests. Expiry runs from draft creation. Data already buffered or saved can remain accessible. Copies and conversations remain stored until the source is purged. Original links retain their own access and can still expose original footage. Keep those links private and protect the source separately.
+
+Self-hosting requires migration 0048, the queue worker, FFmpeg with libx264 and ffprobe. Named access needs the existing Mailgun, visitor salt and viewer unlock configuration. Optional generated text uses Deepgram and the configured language model. Serve over HTTPS.
+
 ## Why this vs. the alternatives
 
 | | Loom | Granola | [Cap](https://github.com/CapSoftware/Cap) | **Loomola** |

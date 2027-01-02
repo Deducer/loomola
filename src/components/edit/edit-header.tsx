@@ -141,7 +141,15 @@ export function EditHeader({
           {shareUrl}
         </code>
         <div className="flex flex-wrap items-center gap-2">
-          <CopyLinkButton url={shareUrl} className="shrink-0" />
+          <Link
+            href={`/v/${slug}?preview=1`}
+            target="_blank"
+            prefetch={false}
+            className="text-xs font-medium underline underline-offset-4"
+          >
+            Preview as recipient
+          </Link>
+          <CopyLinkButton label="Copy original link" url={shareUrl} className="shrink-0" />
           <Link
             href={`/v/${slug}`}
             target="_blank"

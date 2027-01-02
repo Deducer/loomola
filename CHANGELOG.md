@@ -10,6 +10,9 @@ for the curated notes.
 
 ### Added
 
+- **Client copies.** Prepare a private draft with a separate filmstrip selection, branded player, new poster, optional fresh transcript and summary, and checks for silence, still frames and audio/video timing. Publish an expiring view-only or email-verified link and revoke it independently. Verified viewers can leave timestamped comments and replies when enabled. Requires migration `0048`.
+- **Recipient preview.** Owners can inspect the original visitor layout without adding a view. Existing links and permissions remain unchanged.
+
 - **Default folder brands.** Choose a brand in Folder settings to apply it to newly filed, unbranded videos. Works with desktop and web filing and the optional `folderId` on `loomola_upload_begin`. Existing brands, notes and sharing choices stay unchanged. Requires migration `0047`.
 
 - **Client-facing page, per recording.** Turn it on and visitors to the share link see only the title and the player: no AI summary, action items, chapters, transcript, comments, date, review status or other versions. The withheld data is not sent to their browser, the public transcript and comment routes refuse them, and link previews use the recording's own title. The owner still sees everything, with a note. Set it on the edit page, with `loomola upload --client-facing`, `loomola client-facing <recording> on|off`, or MCP `loomola_upload_begin { clientFacing }` / `loomola_set_client_facing`; a new version inherits it. Off by default, so existing links are unchanged. Needs migration `0046`.

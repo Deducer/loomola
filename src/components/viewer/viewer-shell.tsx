@@ -72,6 +72,7 @@ export type ViewerShellProps = {
   afterPlayer?: ReactNode;
   stickyPlayer?: boolean;
   showCommentForm?: boolean;
+  previewOnly?: boolean;
   /** "split": at xl (>=1280px) the Transcript/Comments tabs move into a
    *  sticky, viewport-height column beside the player (share page).
    *  Below xl, and for "stacked", they sit under the chapters. */
@@ -110,6 +111,7 @@ export function ViewerShell({
   afterPlayer,
   stickyPlayer = false,
   showCommentForm = true,
+  previewOnly = false,
   layout = "stacked",
   playerOnly = false,
   versionNumber = null,
@@ -388,7 +390,7 @@ export function ViewerShell({
       ) : (
         mainPlayer()
       )}
-      {!isOwner && (
+      {!isOwner && !previewOnly && (
         <Tracking
           slug={slug}
           isPlaying={isPlaying}
