@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { listDictionaryTerms } from "@/db/queries/dictionary-terms";
+import { vocabularyFor } from "@/db/queries/vocabulary";
 import { getAudioNotePageData, upsertNoteTemplate } from "@/db/queries/notes";
 import {
   updateTranscriptText,
@@ -7,7 +7,6 @@ import {
 } from "@/db/queries/transcripts";
 import { resetAiOutputForEnhancement } from "@/db/queries/ai-outputs";
 import {
-  buildVariantReplacementMap,
   collapseDictionaryVariants,
 } from "@/lib/dictionary/transcript-rewrite";
 import { DEFAULT_NOTE_TEMPLATE_ID } from "@/lib/ai/note-templates";
@@ -37,9 +36,7 @@ export async function POST(
     );
   }
 
-  const replacements = buildVariantReplacementMap(
-    await listDictionaryTerms(data.media.ownerId)
-  );
+  const { replacements } = await vocabularyFor(data.media.ownerId);
   const words = normalizeWordTimestamps(data.transcript.wordTimestamps);
   const rewritten = collapseDictionaryVariants(
     data.transcript.fullText,

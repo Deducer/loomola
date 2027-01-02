@@ -9,9 +9,8 @@ import {
   enqueueTranscriptEmbedding,
 } from "@/lib/queue/boss";
 import { enableGranola } from "@/lib/feature-flags";
-import { listDictionaryTerms } from "@/db/queries/dictionary-terms";
+import { vocabularyFor } from "@/db/queries/vocabulary";
 import {
-  buildVariantReplacementMap,
   collapseDictionaryVariants,
 } from "@/lib/dictionary/transcript-rewrite";
 import type { NormalizedTranscript } from "./types";
@@ -46,9 +45,7 @@ export async function persistTranscriptAndFanOut(params: {
   if (!media) return { kind: "not_found" };
   if (media.type === "audio" && !enableGranola()) return { kind: "not_found" };
 
-  const replacements = buildVariantReplacementMap(
-    await listDictionaryTerms(media.ownerId)
-  );
+  const { replacements } = await vocabularyFor(media.ownerId);
   const rewritten = collapseDictionaryVariants(
     transcript.fullText,
     transcript.wordTimestamps,

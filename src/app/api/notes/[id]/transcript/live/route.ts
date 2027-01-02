@@ -5,11 +5,10 @@ import {
   insertLiveTranscript,
   type WordTimestamp,
 } from "@/db/queries/transcripts";
-import { listDictionaryTerms } from "@/db/queries/dictionary-terms";
+import { vocabularyFor } from "@/db/queries/vocabulary";
 import { enableGranola } from "@/lib/feature-flags";
 import { requireAuth } from "@/lib/require-auth";
 import {
-  buildVariantReplacementMap,
   collapseDictionaryVariants,
 } from "@/lib/dictionary/transcript-rewrite";
 
@@ -57,9 +56,7 @@ export async function POST(
     return NextResponse.json({ ok: true, inserted: false });
   }
 
-  const replacements = buildVariantReplacementMap(
-    await listDictionaryTerms(data.ownerId)
-  );
+  const { replacements } = await vocabularyFor(data.ownerId);
   const rewritten = collapseDictionaryVariants(
     fullText,
     parsed.data.words as WordTimestamp[],

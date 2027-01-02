@@ -2,7 +2,8 @@ import { presignGet } from "@/lib/r2/presigned-get";
 import { db } from "@/db";
 import { mediaObjects } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import { getCanonicalTerms } from "@/db/queries/dictionary-terms";
+import { vocabularyFor } from "@/db/queries/vocabulary";
+import { speechHints } from "@/lib/dictionary/vocabulary";
 import { listAttendeeNamesForMedia } from "@/db/queries/people";
 import { getUserPreferences } from "@/db/queries/user-preferences";
 import { deepgramLanguageOption } from "@/lib/preferences/user-preferences";
@@ -41,14 +42,12 @@ export async function runTranscribeJob(data: TranscribeJobData): Promise<void> {
   const ownerId = await getMediaOwnerId(mediaObjectId);
   const preferences = ownerId ? await getUserPreferences(ownerId) : null;
   const language = deepgramLanguageOption(preferences?.transcriptionLanguage);
-  const canonical = ownerId ? await getCanonicalTerms(ownerId) : [];
+  const canonical = ownerId ? (await vocabularyFor(ownerId)).terms : [];
   // Attendee names are the highest-value keywords a meeting recording
   // has — Deepgram boosting them fixes most misheard names at the
   // source ("Anne" → "Ann") without dictionary curation.
   const attendeeNames = await listAttendeeNamesForMedia(mediaObjectId);
-  const terms = Array.from(
-    new Set([...attendeeNames, ...canonical.map((term) => term.term)])
-  ).slice(0, 100);
+  const terms = speechHints(canonical, attendeeNames);
 
   const outcome = await submitTranscription({
     mediaObjectId,

@@ -166,10 +166,22 @@ Record and play a short test video to verify storage and processing. The optiona
 
 ### Client copy setup
 
-- **Database and worker.** Run all migrations through `0050`. Folder brands use `0047`, client copies `0048`, viewer activity `0049` and private libraries `0050`. Docker runs migrations on startup. For a manual install, run `npm run db:migrate` before starting the app. Keep the background worker running while drafts render.
+- **Database and worker.** Run all migrations through `0051`. Folder brands use `0047`, client copies `0048`, viewer activity `0049`, private libraries `0050` and vocabulary imports `0051`. Docker runs migrations on startup. For a manual install, run `npm run db:migrate` before starting the app. Keep the background worker running while drafts render.
 - **Video and screen checks.** The Docker image includes FFmpeg with libx264, ffprobe and Tesseract with English data. For a manual install, check `ffmpeg -encoders`, `ffprobe -version` and `tesseract --list-langs` for the required tools, encoder and `eng` data.
 - **Verified access and notifications.** Serve client links over HTTPS. Configure `MAILGUN_API_KEY`, `MAILGUN_DOMAIN` and `MAIL_FROM_ADDRESS` for verification codes and owner alerts. Keep `VIEW_UNLOCK_SECRET` and `VISITOR_HASH_SALT` stable across restarts.
 - **Optional transcript and summary.** Configure `DEEPGRAM_API_KEY` and a language model provider. Deepgram must be able to fetch the signed media URL. For MinIO, the default `S3_PUBLIC_ENDPOINT` on localhost is only reachable locally. Leave text generation off unless the provider can reach the media.
+
+### Optional VoiceInk dictionary
+
+Use a trusted Mac to publish preferred words and enabled spelling corrections. Imported entries appear read-only in Dictionary. Manual Loomola entries take precedence. Recognition hints go to the configured speech provider. Explicit corrections apply to live captions, new transcripts and text generated from a client cut. Sync leaves existing transcripts and shared links alone.
+
+Send a full snapshot to `POST /api/mcp/voiceink` over HTTPS with the same bearer token and network restrictions as the Model Context Protocol (MCP) endpoint. Set `Content-Type: application/json` and include the content length (maximum 256 KiB). The server selects the configured owner. Keep credentials, personal terms and dictation history out of source control.
+
+```json
+{"dryRun":true,"words":["BluMoon"],"corrections":[["Blue Moon","BluMoon"]]}
+```
+
+Preview with `dryRun` set to `true` to check whether anything would change. Set it to `false` to replace the last import. Omit removed words and disabled corrections from the next snapshot. An empty word list or invalid request leaves the last import intact.
 
 ### Prebuilt image (GHCR)
 

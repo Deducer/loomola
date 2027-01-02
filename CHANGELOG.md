@@ -10,6 +10,8 @@ for the curated notes.
 
 ### Added
 
+- **VoiceInk dictionary.** Import private vocabulary and spelling corrections for live captions, meeting and video transcripts, and new client copy text. Manual entries take priority. Requires migration `0051` and an updated Mac recorder for live captions.
+
 - **Client player.** Branded playback controls, keyboard shortcuts, scrub previews from the shared cut and timestamped private conversations with replies and reactions.
 - **Recording workspace.** A larger preview and separate views for editing, preparing client copies, checking activity and downloading files. Video cards link to live copies and visit counts.
 - **Mac recorder.** Check camera framing and microphone levels before recording and follow upload progress afterward.

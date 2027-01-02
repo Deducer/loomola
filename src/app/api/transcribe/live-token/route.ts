@@ -1,3 +1,5 @@
+import { vocabularyFor } from "@/db/queries/vocabulary";
+import { speechHints } from "@/lib/dictionary/vocabulary";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAuth } from "@/lib/require-auth";
@@ -14,7 +16,7 @@ function granolaNotFound() {
 
 export async function POST(request: Request) {
   if (!enableGranola()) return granolaNotFound();
-  await requireAuth(request);
+  const user = await requireAuth(request);
 
   const json = await request.json().catch(() => ({}));
   const parsed = requestSchema.safeParse(json);
@@ -23,17 +25,26 @@ export async function POST(request: Request) {
   }
 
   try {
-    const token = await grantDeepgramLiveToken({
-      ttlSeconds: parsed.data.ttlSeconds,
-    });
-    return NextResponse.json(token, {
-      headers: { "Cache-Control": "no-store" },
-    });
+    const [token, vocabulary] = await Promise.all([
+      grantDeepgramLiveToken({ ttlSeconds: parsed.data.ttlSeconds }),
+      vocabularyFor(user.id)
+        .then(({ terms, replacements }) => ({
+          hints: speechHints(terms),
+          corrections: Object.fromEntries(replacements),
+        }))
+        .catch(() => undefined),
+    ]);
+    return NextResponse.json(
+      { ...token, vocabulary },
+      {
+        headers: { "Cache-Control": "no-store" },
+      },
+    );
   } catch (err) {
     console.error("[transcribe/live-token] failed to mint token:", err);
     return NextResponse.json(
       { error: "live_token_unavailable" },
-      { status: 503 }
+      { status: 503 },
     );
   }
 }

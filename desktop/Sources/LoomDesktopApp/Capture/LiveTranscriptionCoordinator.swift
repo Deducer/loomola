@@ -771,6 +771,7 @@ private final class LiveTranscriptionStream: @unchecked Sendable {
     /// exponential backoff (2s → 30s cap) for as long as the recording
     /// runs; only genuinely terminal errors (endpoint missing, auth)
     /// give up.
+    private var vocabulary: LiveVocabulary?
     private var reconnectAttempts = 0
     private var reconnectScheduled = false
     private var captionClock = CaptionClock()
@@ -867,6 +868,7 @@ private final class LiveTranscriptionStream: @unchecked Sendable {
             do {
                 let token = try await backend.createLiveTranscriptionToken()
                 self.queue.async {
+                    self.vocabulary = token.vocabulary
                     self.openWebSocket(token: token.accessToken, sampleRate: sampleRate)
                 }
             } catch {
@@ -950,6 +952,10 @@ private final class LiveTranscriptionStream: @unchecked Sendable {
             URLQueryItem(name: "channels", value: "1"),
             URLQueryItem(name: "tag", value: "loomola-\(source.rawValue)")
         ]
+        // Retry without provider hints if the first socket fails.
+        if reconnectAttempts == 0, let vocabulary {
+            components.queryItems?.append(contentsOf: vocabulary.queryItems)
+        }
         // Only the call side has more than one voice; the mic is always
         // "Me", and diarization costs extra per stream.
         if source == .systemAudio {
@@ -1102,6 +1108,7 @@ private final class LiveTranscriptionStream: @unchecked Sendable {
                     )
                 )
             }
+            words = vocabulary?.correct(words) ?? words
             let start = words.first?.start ?? captionClock.position(event.start ?? 0)
             let end = words.last?.end ?? captionClock.position((event.start ?? 0) + (event.duration ?? 0), isEnd: true)
             onResult(
@@ -1110,13 +1117,13 @@ private final class LiveTranscriptionStream: @unchecked Sendable {
                         source: source,
                         startSec: start,
                         endSec: end,
-                        text: transcript,
+                        text: vocabulary?.correctText(transcript) ?? transcript,
                         words: words
                     )
                 )
             )
         } else {
-            onResult(.interim(source, transcript))
+            onResult(.interim(source, vocabulary?.correctText(transcript) ?? transcript))
         }
     }
 }

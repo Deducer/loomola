@@ -1500,6 +1500,7 @@ struct LiveTranscriptionTokenRequest: Encodable, Sendable {
 }
 
 struct LiveTranscriptionTokenResponse: Decodable, Sendable {
+    let vocabulary: LiveVocabulary?
     let accessToken: String
     let expiresIn: Double
 }

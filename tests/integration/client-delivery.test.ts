@@ -18,12 +18,35 @@ import { views } from "@/db/schema";
 import { runDelivery } from "@/lib/delivery/job";
 
 const mock = vi.hoisted(() => ({
+  transcribe: vi.fn(async (_options: unknown) => ({
+    results: {
+      channels: [{ alternatives: [{ transcript: "Meet Blue Moon!" }] }],
+    },
+  })),
+  summarize: vi.fn(async (_options: unknown) => ({ text: "Summary" })),
   email: vi.fn(),
   alerts: false,
   session: new Map<string, string>(),
   user: "",
   files: vi.fn(),
   queue: vi.fn(async () => "queued"),
+}));
+vi.mock("@/lib/deepgram/client", () => ({
+  getDeepgramClient: () => ({
+    listen: { v1: { media: { transcribeUrl: mock.transcribe } } },
+  }),
+}));
+vi.mock("@/lib/ai/with-fallback", () => ({
+  generateTextWithFallback: mock.summarize,
+}));
+vi.mock("@/db/queries/vocabulary", () => ({
+  vocabularyFor: async (id: string) => {
+    if (id !== mock.user) throw Error("wrong dictionary owner");
+    return {
+      terms: ["BluMoon", "UnrelatedName"],
+      replacements: new Map([["blue moon", "BluMoon"]]),
+    };
+  },
 }));
 vi.mock("@/lib/require-auth", () => ({
   requireAuth: async () => ({ id: mock.user }),
@@ -137,7 +160,25 @@ describe.skipIf(!url)("private copies on isolated Postgres", () => {
     expect((await access(key))?.copy.state).toBe("draft");
     return key as string;
   }
+  it("uses the owner dictionary only when fresh client text is requested", async () => {
+    await draft();
+    expect(mock.transcribe).not.toHaveBeenCalled();
+    const key = await draft({ ...base, generateText: true });
+    const result = (await access(key))!.copy.result;
+    expect(mock.transcribe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        keywords: ["BluMoon", "UnrelatedName"],
+        url: expect.stringContaining("/deliveries/"),
+      }),
+    );
+    expect(result?.transcript).toBe("Meet BluMoon!");
+    expect(mock.summarize).toHaveBeenCalledWith(
+      expect.objectContaining({ prompt: "Meet BluMoon!" }),
+    );
+    expect(JSON.stringify(result)).not.toContain("UnrelatedName");
+  });
   it("isolates owners, rejects stale trims and leaves the original link intact", async () => {
+    mock.files.mockClear();
     mock.user = randomUUID();
     expect((await create(req(base), ctx)).status).toBe(404);
     expect((await list(req(), ctx)).status).toBe(404);
@@ -382,7 +423,9 @@ describe.skipIf(!url)("private copies on isolated Postgres", () => {
     expect((await record()).status).toBe(204);
     mock.user = owner;
     const dashboard = async (ownerId: string) =>
-      (await searchRecordings({ ownerId, type: "video" })).find((r) => r.id === id);
+      (await searchRecordings({ ownerId, type: "video" })).find(
+        (r) => r.id === id,
+      );
     const card = await dashboard(owner);
     expect(card?.liveCopies).toBeGreaterThanOrEqual(4);
     expect(card?.clientVisits).toBeGreaterThanOrEqual(1);

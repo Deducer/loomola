@@ -1,3 +1,6 @@
+import { vocabularyFor } from "@/db/queries/vocabulary";
+import { speechHints } from "@/lib/dictionary/vocabulary";
+import { collapseDictionaryVariants } from "@/lib/dictionary/transcript-rewrite";
 import { screenCheck, reviewText } from "./privacy";
 import { and, eq, isNull } from "drizzle-orm";
 import { tmpdir } from "node:os";
@@ -11,17 +14,21 @@ import { renderCut } from "./render";
 
 export const DELIVERY_JOB = "render_client_copy";
 
-async function freshText(key: string) {
+async function freshText(key: string, ownerId: string) {
+  const { terms, replacements } = await vocabularyFor(ownerId);
+  const keywords = speechHints(terms);
   const { getDeepgramClient } = await import("@/lib/deepgram/client");
   const { generateTextWithFallback } = await import("@/lib/ai/with-fallback");
   const result = await getDeepgramClient().listen.v1.media.transcribeUrl({
     url: await presignGet(key),
     model: "nova-2",
     smart_format: true,
+    ...(keywords.length ? { keywords } : {}),
   });
   if (!("results" in result)) throw new Error("Missing transcript");
-  const transcript =
+  const raw =
     result.results?.channels?.[0]?.alternatives?.[0]?.transcript?.trim() ?? "";
+  const transcript = collapseDictionaryVariants(raw, [], replacements).fullText;
   const summary = transcript
     ? (
         await generateTextWithFallback({
@@ -40,6 +47,7 @@ export async function runDelivery(id: string) {
   const [row] = await db
     .select({
       item: deliveries,
+      ownerId: mediaObjects.ownerId,
       slug: mediaObjects.slug,
       source: mediaObjects.r2CompositeKey,
     })
@@ -78,7 +86,7 @@ export async function runDelivery(id: string) {
     await uploadFile(key, file, "video/mp4");
     await uploadFile(poster, jpg, "image/jpeg");
     const text = settings.generateText
-      ? await freshText(key)
+      ? await freshText(key, row.ownerId)
       : { transcript: "", summary: "" };
     privacy.findings.push(
       ...reviewText({

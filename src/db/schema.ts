@@ -685,6 +685,13 @@ export const noteTemplates = pgTable(
   })
 );
 
+export const voiceinkDictionaries = pgTable("voiceink_dictionaries", {
+  ownerId: uuid("owner_id").primaryKey(),
+  words: jsonb("words").$type<string[]>().notNull(),
+  corrections: jsonb("corrections").$type<[string, string][]>().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const dictionaryTerms = pgTable(
   "dictionary_terms",
   {
